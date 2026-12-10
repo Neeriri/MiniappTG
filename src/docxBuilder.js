@@ -127,13 +127,12 @@ function renderCodeBlockParagraphs(codeText, fmt) {
         alignment: AlignmentType.LEFT,
         indent: { left: convertMillimetersToTwip(4), firstLine: 0 },
         spacing: { line: 240, before: 8, after: 8 },
-        shading: { type: ShadingType.CLEAR, fill: 'F8FAFC' },
         children: [
           new TextRun({
             text: codeLine.replace(/\t/g, '    ') || ' ',
             font: 'Consolas',
             size: codeFontSize,
-            color: '0F172A',
+            color: '000000',
           }),
         ],
       })
@@ -263,43 +262,23 @@ function renderRichBodyParagraphs(text, fmt, inlinePrefixLabel = '') {
 }
 
 /**
- * Renders a strict GOST 7.32-2017 Table:
- *  - Caption ABOVE the table, left-aligned without indent: "Таблица N — Название"
- *  - Crisp black 0.5pt borders, bold header row, 12pt Times New Roman inside cells
+ * Estimates how many visual lines a table row occupies on an A4 page
  */
-function renderGostTableElements(tableBlock, tableNumber, fmt) {
-  const rawCaption = String(tableBlock.caption || 'Данные работы')
-    .replace(/^таблица\s*\d+\s*[-–—:.]?\s*/i, '')
-    .trim();
+function estimateTableRowLines(rowCells = [], colCount = 1) {
+  const charsPerLine = Math.max(10, Math.floor(68 / Math.max(1, colCount)));
+  let maxLines = 1;
+  for (const cell of rowCells) {
+    const txt = String(cell ?? '').trim();
+    const lines = Math.max(1, Math.ceil(txt.length / charsPerLine));
+    if (lines > maxLines) maxLines = lines;
+  }
+  return maxLines + 0.6; // include top/bottom cell padding
+}
 
-  const headers = Array.isArray(tableBlock.headers) ? tableBlock.headers : [];
-  const rows = Array.isArray(tableBlock.rows) ? tableBlock.rows : [];
-  const colCount = Math.max(
-    headers.length,
-    rows.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 0),
-    1
-  );
-
-  const elements = [];
-
-  // Caption ABOVE table (GOST 7.32-2017 Section 6.7)
-  elements.push(
-    new Paragraph({
-      alignment: AlignmentType.LEFT,
-      indent: { firstLine: 0 },
-      keepNext: true,
-      spacing: { before: 180, after: 80, line: 240 },
-      children: [
-        new TextRun({
-          text: `Таблица ${tableNumber} — ${rawCaption || 'Сводные данные'}`,
-          font: fmt.fontFamily,
-          size: fmt.sizeHalfPt,
-          color: '000000',
-        }),
-      ],
-    })
-  );
-
+/**
+ * Builds a single Word Table object (strictly black & white, 0.5pt solid black borders, NO background colors)
+ */
+function buildSingleBwTable(headers, rowsSlice, colCount, fmt, keepAllTogether = false) {
   const solidBorder = {
     style: BorderStyle.SINGLE,
     size: 4, // 0.5 pt
@@ -313,7 +292,6 @@ function renderGostTableElements(tableBlock, tableNumber, fmt) {
   };
   const cellFontSize = Math.max(22, fmt.sizeHalfPt - 4); // 12pt inside table when main font is 14pt
   const colWidthPct = Math.floor(100 / colCount);
-
   const tableRows = [];
 
   if (headers.length > 0) {
@@ -324,12 +302,12 @@ function renderGostTableElements(tableBlock, tableNumber, fmt) {
           width: { size: colWidthPct, type: WidthType.PERCENTAGE },
           borders: cellBorders,
           verticalAlign: VerticalAlign.CENTER,
-          shading: { type: ShadingType.CLEAR, fill: 'F1F5F9' },
           margins: { top: 80, bottom: 80, left: 100, right: 100 },
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
               indent: { firstLine: 0 },
+              keepNext: true,
               spacing: { before: 20, after: 20, line: 240 },
               children: [
                 new TextRun({
@@ -348,13 +326,15 @@ function renderGostTableElements(tableBlock, tableNumber, fmt) {
     tableRows.push(
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: headerCells,
       })
     );
   }
 
-  for (const rowArr of rows) {
-    if (!Array.isArray(rowArr)) continue;
+  rowsSlice.forEach((rowArr, rIdx) => {
+    if (!Array.isArray(rowArr)) return;
+    const isLast = rIdx === rowsSlice.length - 1;
     const dataCells = [];
     for (let c = 0; c < colCount; c++) {
       const val = String(rowArr[c] ?? '');
@@ -368,41 +348,153 @@ function renderGostTableElements(tableBlock, tableNumber, fmt) {
             new Paragraph({
               alignment: AlignmentType.LEFT,
               indent: { firstLine: 0 },
+              keepNext: keepAllTogether && !isLast,
               spacing: { before: 20, after: 20, line: 260 },
-              children: parseInlineRuns(val, fmt, { size: cellFontSize }),
+              children: parseInlineRuns(val, fmt, { size: cellFontSize, color: '000000' }),
             }),
           ],
         })
       );
     }
-    tableRows.push(new TableRow({ children: dataCells }));
-  }
+    tableRows.push(new TableRow({ cantSplit: true, children: dataCells }));
+  });
 
-  if (tableRows.length > 0) {
-    elements.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: {
-          top: solidBorder,
-          bottom: solidBorder,
-          left: solidBorder,
-          right: solidBorder,
-          insideHorizontal: solidBorder,
-          insideVertical: solidBorder,
-        },
-        rows: tableRows,
-      })
-    );
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: {
+      top: solidBorder,
+      bottom: solidBorder,
+      left: solidBorder,
+      right: solidBorder,
+      insideHorizontal: solidBorder,
+      insideVertical: solidBorder,
+    },
+    rows: tableRows,
+  });
+}
 
-    // Small breathing space after table
+/**
+ * Renders a strict GOST 7.32-2017 Black & White Table:
+ *  - NO colors or shading anywhere (pure black text & 0.5pt black borders)
+ *  - Caption ABOVE table: "Таблица N — Название"
+ *  - Smart pagination: if the table overflows onto the next page, splits cleanly at the page boundary
+ *    and adds "Продолжение таблицы N" + repeated column headers on the new page!
+ */
+function renderGostTableElements(tableBlock, tableNumber, fmt, pageTracker = null) {
+  const rawCaption = String(tableBlock.caption || 'Данные работы')
+    .replace(/^таблица\s*\d+\s*[-–—:.]?\s*/i, '')
+    .trim();
+
+  const headers = Array.isArray(tableBlock.headers) ? tableBlock.headers : [];
+  const rows = Array.isArray(tableBlock.rows) ? tableBlock.rows.filter(Array.isArray) : [];
+  const colCount = Math.max(
+    headers.length,
+    rows.reduce((m, r) => Math.max(m, r.length), 0),
+    1
+  );
+
+  const elements = [];
+  const linesPerPage = fmt.lineSpacingTwips >= 350 ? 33 : 40;
+  const headerLines = headers.length > 0 ? estimateTableRowLines(headers, colCount) : 0;
+  const rowHeights = rows.map((r) => estimateTableRowLines(r, colCount));
+  const totalTableLines = 2.2 + headerLines + rowHeights.reduce((a, b) => a + b, 0);
+
+  const usedOnPage = pageTracker ? pageTracker.usedLines : 0;
+  const remainingOnPage = Math.max(0, linesPerPage - usedOnPage);
+
+  // Case 1: Fits completely on remaining space of current page
+  // OR Case 2: Small/medium table (<= 11 rows) that doesn't fit at bottom -> move whole table to next page cleanly!
+  if (totalTableLines <= remainingOnPage || (rows.length <= 10 && totalTableLines <= linesPerPage - 2)) {
     elements.push(
       new Paragraph({
-        spacing: { before: 80, after: 60 },
-        children: [],
+        alignment: AlignmentType.LEFT,
+        indent: { firstLine: 0 },
+        keepNext: true,
+        spacing: { before: 180, after: 80, line: 240 },
+        children: [
+          new TextRun({
+            text: `Таблица ${tableNumber} — ${rawCaption || 'Сводные данные'}`,
+            font: fmt.fontFamily,
+            size: fmt.sizeHalfPt,
+            color: '000000',
+          }),
+        ],
       })
     );
+    elements.push(buildSingleBwTable(headers, rows, colCount, fmt, true));
+    elements.push(new Paragraph({ spacing: { before: 60, after: 60 }, children: [] }));
+
+    if (pageTracker) {
+      if (totalTableLines <= remainingOnPage) {
+        pageTracker.usedLines += totalTableLines;
+      } else {
+        pageTracker.usedLines = totalTableLines;
+      }
+    }
+    return elements;
   }
 
+  // Case 3: Large table that spans across 2+ pages -> split cleanly at page boundary with "Продолжение таблицы N"!
+  let cursor = 0;
+  let avail = remainingOnPage >= 6 + headerLines ? remainingOnPage : linesPerPage;
+  if (remainingOnPage < 6 + headerLines && pageTracker) {
+    // Move start of table to fresh page if less than ~6 lines left
+    elements.push(new Paragraph({ children: [new PageBreak()] }));
+    pageTracker.usedLines = 0;
+    avail = linesPerPage;
+  }
+
+  let partIndex = 0;
+  while (cursor < rows.length) {
+    let chunkLines = (partIndex === 0 ? 2.2 : 1.8) + headerLines;
+    const chunkRows = [];
+
+    while (cursor < rows.length) {
+      const rH = rowHeights[cursor];
+      if (chunkRows.length > 0 && chunkLines + rH > avail) {
+        break;
+      }
+      chunkRows.push(rows[cursor]);
+      chunkLines += rH;
+      cursor += 1;
+    }
+
+    if (partIndex > 0) {
+      elements.push(new Paragraph({ children: [new PageBreak()] }));
+    }
+
+    const captionText =
+      partIndex === 0
+        ? `Таблица ${tableNumber} — ${rawCaption || 'Сводные данные'}`
+        : `Продолжение таблицы ${tableNumber}`;
+
+    elements.push(
+      new Paragraph({
+        alignment: AlignmentType.LEFT,
+        indent: { firstLine: 0 },
+        keepNext: true,
+        spacing: { before: partIndex === 0 ? 180 : 60, after: 80, line: 240 },
+        children: [
+          new TextRun({
+            text: captionText,
+            font: fmt.fontFamily,
+            size: fmt.sizeHalfPt,
+            color: '000000',
+          }),
+        ],
+      })
+    );
+
+    elements.push(buildSingleBwTable(headers, chunkRows, colCount, fmt, false));
+
+    if (pageTracker) {
+      pageTracker.usedLines = chunkLines;
+    }
+    avail = linesPerPage;
+    partIndex += 1;
+  }
+
+  elements.push(new Paragraph({ spacing: { before: 60, after: 60 }, children: [] }));
   return elements;
 }
 
@@ -960,6 +1052,11 @@ async function buildReportDocx(opts) {
   let figureNumber = 1;
   let tableNumber = 1;
   const renderedFiles = new Set();
+  const linesPerPage = fmt.lineSpacingTwips >= 350 ? 33 : 40;
+  const pageTracker = { usedLines: 0 };
+  const addTrackedLines = (n) => {
+    pageTracker.usedLines = (pageTracker.usedLines + n) % linesPerPage;
+  };
 
   for (const block of blocks) {
     if (!block || !block.type) continue;
@@ -968,6 +1065,7 @@ async function buildReportDocx(opts) {
       const lvl = Number(block.level) === 2 ? 2 : 1;
       const text = String(block.text || '').trim();
       if (!text) continue;
+      addTrackedLines(2.5);
       children.push(
         new Paragraph({
           heading: lvl === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2,
@@ -996,6 +1094,7 @@ async function buildReportDocx(opts) {
     if (block.type === 'paragraph') {
       const text = String(block.text || '').trim();
       if (!text) continue;
+      addTrackedLines(Math.max(1.5, Math.ceil(text.length / 72)));
       children.push(...renderRichBodyParagraphs(text, fmt, block.label || ''));
       continue;
     }
@@ -1007,6 +1106,7 @@ async function buildReportDocx(opts) {
 
       const imgData = readImageForDocx(resolvedPath);
       if (!imgData) continue;
+      addTrackedLines(Math.max(8, Math.ceil(imgData.height / 20)));
 
       children.push(
         new Paragraph({
@@ -1062,7 +1162,7 @@ async function buildReportDocx(opts) {
       const dashedBorder = {
         style: BorderStyle.DASHED,
         size: 6,
-        color: '64748B',
+        color: '000000',
       };
 
       children.push(
@@ -1082,7 +1182,6 @@ async function buildReportDocx(opts) {
               children: [
                 new TableCell({
                   margins: { top: 420, bottom: 420, left: 200, right: 200 },
-                  shading: { type: ShadingType.CLEAR, fill: 'F8FAFC' },
                   children: [
                     new Paragraph({
                       alignment: AlignmentType.CENTER,
@@ -1094,7 +1193,7 @@ async function buildReportDocx(opts) {
                           italics: true,
                           font: fmt.fontFamily,
                           size: Math.max(22, fmt.sizeHalfPt - 2),
-                          color: '475569',
+                          color: '000000',
                         }),
                       ],
                     }),
@@ -1121,17 +1220,21 @@ async function buildReportDocx(opts) {
           ],
         })
       );
+      addTrackedLines(8);
       figureNumber += 1;
       continue;
     }
 
     if (block.type === 'table') {
-      children.push(...renderGostTableElements(block, tableNumber, fmt));
+      children.push(...renderGostTableElements(block, tableNumber, fmt, pageTracker));
       tableNumber += 1;
       continue;
     }
 
     if (block.type === 'code_block') {
+      if (block.code) {
+        addTrackedLines(String(block.code).split('\n').length + 2);
+      }
       if (block.title && String(block.title).trim()) {
         children.push(
           new Paragraph({
@@ -1277,14 +1380,14 @@ async function buildTicketsDocx(opts) {
           alignment: AlignmentType.LEFT,
           indent: { firstLine: 0 },
           spacing: { before: bIdx === 0 ? 120 : 280, after: 120, line: fmt.lineSpacingTwips },
-          shading: { type: ShadingType.CLEAR, fill: 'F1F5F9' },
+          shading: undefined,
           children: [
             new TextRun({
               text: block.blockTitle.trim(),
               bold: true,
               font: fmt.fontFamily,
               size: fmt.sizeHalfPt + 2,
-              color: '0F172A',
+              color: '000000',
             }),
           ],
         })

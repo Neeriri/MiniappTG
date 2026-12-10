@@ -641,7 +641,7 @@ function shouldAllowCodeBlocks({ titleData = {}, taskText = '', sourcesContext =
 
   const combined = `${titleData.subject || ''} ${titleData.topic || ''} ${titleData.workType || ''} ${taskText || ''}`.toLowerCase();
   const hasExplicitProgrammingSignal =
-    /(?:программир|программирован|код\b|листинг|алгоритм|c\+\+|c#|python|питон|java\b|javascript|typescript|sql\b|html\b|css\b|php\b|pascal|delphi|arduino|ардуино|массив|функци[яией]|структур[аы]\s+данных|баз[аы]\s+данных|скрипт|компил|visual\s*studio|бэкэнд|фронтенд|язык[еа]?\s+си\b|на\s+с\+\+|на\s+с#|на\s+python|разработать\s+программ|написать\s+программ)/i.test(
+    /(?:программир|программирован|листинг|c\+\+|c#|python|питон|java\b|javascript|typescript|sql\b|html\b|css\b|php\b|pascal|delphi|arduino|ардуино|массив|функци[яией]\s+(?:программ|модул|в\s+коде|языка)|структур[аы]\s+данных|баз[аы]\s+данных|скрипт|компил|visual\s*studio|бэкэнд|фронтенд|язык[еа]?\s+си\b|на\s+с\+\+|на\s+с#|на\s+python|разработать\s+программ|написать\s+программ|бинарн\w+\s+поиск|сортировк)/i.test(
       combined
     );
 
