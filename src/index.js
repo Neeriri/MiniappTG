@@ -262,6 +262,30 @@ function cleanupTempFiles(filesList = []) {
   }
 }
 
+function buildMainKeyboard(tgId) {
+  const kb = new InlineKeyboard();
+  if (PUBLIC_URL.startsWith('https://')) {
+    kb.webApp('🎓 Открыть «Помощник студентам»', PUBLIC_URL).row();
+  }
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(
+    `https://t.me/${botUsername}?start=ref_${tgId}`
+  )}&text=${encodeURIComponent(
+    `Бот «Помощник студентам» делает готовые отчёты в Word со своим титульником ВУЗа, таблицами по ГОСТ и правками разделов! Первые ${INITIAL_FREE_REQUESTS} работы полностью бесплатно 🔥`
+  )}`;
+  kb.url(`🎁 Пригласить друга (+${REFERRAL_BONUS_REQUESTS} запросов бесплатно)`, shareUrl);
+  return kb;
+}
+
+function buildOrderKeyboard(kind, orderId) {
+  if (!PUBLIC_URL.startsWith('https://')) return undefined;
+  const kb = new InlineKeyboard();
+  if (kind === 'report' && orderId) {
+    kb.webApp('✏️ Внести правку в этот отчёт', `${PUBLIC_URL}/?revise=${orderId}`).row();
+  }
+  kb.webApp('📂 История всех моих работ', `${PUBLIC_URL}/?tab=history`);
+  return kb;
+}
+
 async function sendDocxToTelegramChat(tgId, order, customCaption = '') {
   if (!bot || !HAS_VALID_BOT_TOKEN || String(tgId).startsWith('local_')) {
     return false;
@@ -272,16 +296,7 @@ async function sendDocxToTelegramChat(tgId, order, customCaption = '') {
   const prefix = order.kind === 'report' ? 'Отчет' : 'Ответы';
   const revSuffix = order.revision_count > 0 ? `_ред${order.revision_count}` : '';
   const fileName = `${prefix}_${sanitizeFileName(order.title)}${revSuffix}.docx`;
-
-  let replyMarkup;
-  if (PUBLIC_URL.startsWith('https://')) {
-    const kb = new InlineKeyboard();
-    if (order.kind === 'report') {
-      kb.webApp('✏️ Внести правку в этот отчёт', `${PUBLIC_URL}/?revise=${order.id}`).row();
-    }
-    kb.webApp('📂 История всех моих работ', `${PUBLIC_URL}/?tab=history`);
-    replyMarkup = kb;
-  }
+  const replyMarkup = buildOrderKeyboard(order.kind, order.id);
 
   try {
     const defaultCaption = [
@@ -295,10 +310,18 @@ async function sendDocxToTelegramChat(tgId, order, customCaption = '') {
         : `Все ваши документы сохранены во вкладке «📂 Мои работы».`,
     ].join('\n');
 
-    await bot.api.sendDocument(tgId, new InputFile(filePath, fileName), {
+    const sent = await bot.api.sendDocument(tgId, new InputFile(filePath, fileName), {
       caption: customCaption || defaultCaption,
       reply_markup: replyMarkup,
     });
+    if (sent && sent.message_id && replyMarkup) {
+      db.saveWebAppMessage({
+        chatId: tgId,
+        messageId: sent.message_id,
+        btnKind: order.kind === 'report' ? 'report_doc' : 'other_doc',
+        orderId: order.id,
+      });
+    }
     return true;
   } catch (err) {
     console.error('Failed to send docx to Telegram chat:', err.message);
@@ -1356,19 +1379,97 @@ app.get('/api/orders/:id/download', (req, res) => {
   fs.createReadStream(order.full_path).pipe(res);
 });
 
+async function waitForPublicUrlReady(candidateUrl, maxAttempts = 12) {
+  for (let i = 1; i <= maxAttempts; i++) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4500);
+      const res = await fetch(`${candidateUrl}/api/health`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (res.ok) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  return false;
+}
+
+/**
+ * Prevents Windows from putting CPU/Wi-Fi into idle standby while the bot server is running
+ * (display can still turn off normally).
+ */
+function startWindowsKeepAwake() {
+  if (process.platform !== 'win32') return;
+  try {
+    const psCode = [
+      `$sig = '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'`,
+      `$t = Add-Type -MemberDefinition $sig -Name 'WinPower' -Namespace 'KeepAwake' -PassThru`,
+      `[void]$t::SetThreadExecutionState(0x80000001)`,
+      `[void][Console]::In.Read()`,
+    ].join('; ');
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCode], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+      windowsHide: true,
+    });
+    child.unref();
+    process.on('exit', () => {
+      try {
+        child.kill();
+      } catch {}
+    });
+    console.log('🔋 Защита от спящего режима Windows активна (сервер не уснёт в фоне)');
+  } catch (e) {
+    console.warn('Keep-awake warning:', e.message);
+  }
+}
+
 async function syncTelegramMenuButton() {
   if (!bot || !HAS_VALID_BOT_TOKEN || !PUBLIC_URL.startsWith('https://')) return;
+  const menuBtn = {
+    type: 'web_app',
+    text: '🎓 Помощник',
+    web_app: { url: PUBLIC_URL },
+  };
+
   try {
-    await bot.api.setChatMenuButton({
-      menu_button: {
-        type: 'web_app',
-        text: '🎓 Помощник',
-        web_app: { url: PUBLIC_URL },
-      },
-    });
+    await bot.api.setChatMenuButton({ menu_button: menuBtn });
     console.log(`🔗 Кнопка меню Telegram обновлена: ${PUBLIC_URL}`);
   } catch (e) {
     console.warn('Menu button warning:', e.message);
+  }
+
+  // Refresh per-chat menu buttons for recent users so mobile Telegram drops cached URLs immediately
+  const recentUsers = db.listRecentUserIds(40);
+  for (const uid of recentUsers) {
+    await bot.api
+      .setChatMenuButton({ chat_id: Number(uid), menu_button: menuBtn })
+      .catch(() => {});
+  }
+
+  // Live-update existing WebApp inline buttons already sitting in users' chats!
+  const trackedMsgs = db.listRecentWebAppMessages(60);
+  let updatedCount = 0;
+  for (const row of trackedMsgs) {
+    const markup =
+      row.btn_kind === 'report_doc'
+        ? buildOrderKeyboard('report', row.order_id)
+        : row.btn_kind === 'other_doc'
+        ? buildOrderKeyboard('tickets', row.order_id)
+        : buildMainKeyboard(row.chat_id);
+    if (!markup) continue;
+    try {
+      await bot.api.editMessageReplyMarkup(row.chat_id, row.message_id, {
+        reply_markup: markup,
+      });
+      updatedCount += 1;
+    } catch (err) {
+      const msg = String(err.message || '');
+      if (/message to edit not found|message can't be edited|chat not found/i.test(msg)) {
+        db.removeWebAppMessage(row.chat_id, row.message_id);
+      }
+    }
+  }
+  if (updatedCount > 0) {
+    console.log(`🔄 Автоматически обновлены ссылки в ${updatedCount} кнопках чата Telegram`);
   }
 }
 
@@ -1387,45 +1488,141 @@ function persistPublicUrlToEnv(newUrl) {
 }
 
 /**
- * Self-healing Cloudflare Quick Tunnel supervisor for local hosting:
- * automatically launches tools/cloudflared, updates PUBLIC_URL + Telegram Menu Button,
- * and auto-recovers if Cloudflare expires an ephemeral trycloudflare.com subdomain.
+ * Multi-provider self-healing HTTPS Tunnel supervisor for local hosting:
+ * 1) Primary: Cloudflare Tunnel (tools/cloudflared --protocol http2)
+ * 2) Automatic instant failover: OpenSSH localhost.run (https://*.lhr.life) if Cloudflare returns 429 rate-limit
+ * Waits for external DNS/HTTPS 200 OK before updating PUBLIC_URL, Telegram Menu Button, and existing chat buttons.
  */
 function startSelfHealingTunnel() {
   const isCustomPermanentDomain =
     PUBLIC_URL.startsWith('https://') &&
     !PUBLIC_URL.includes('trycloudflare.com') &&
+    !PUBLIC_URL.includes('lhr.life') &&
     !PUBLIC_URL.includes('localhost');
   if (isCustomPermanentDomain) return;
 
-  const exeName = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
-  const binPath = path.join(__dirname, '..', 'tools', exeName);
-  if (!fs.existsSync(binPath)) return;
+  const cfExeName = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
+  const cfBinPath = path.join(__dirname, '..', 'tools', cfExeName);
+  const hasCloudflared = fs.existsSync(cfBinPath);
 
   let activeChild = null;
   let restarting = false;
   let consecutiveFailures = 0;
+  let pendingCandidate = '';
+  let cloudflaredCooldownUntil = 0;
 
-  const spawnTunnel = () => {
+  const activateCandidateUrl = async (candidate, childRef, providerLabel) => {
+    if (!candidate || candidate === PUBLIC_URL || candidate === pendingCandidate) return;
+    pendingCandidate = candidate;
+    const ready = await waitForPublicUrlReady(candidate, 14);
+    if (activeChild !== childRef) return;
+    if (!ready) {
+      console.warn(`⚠️ Адрес ${candidate} не ответил 200 OK — переключаем провайдера туннеля...`);
+      restarting = true;
+      try {
+        childRef.kill();
+      } catch {}
+      return;
+    }
+    PUBLIC_URL = candidate;
+    consecutiveFailures = 0;
+    console.log(`✅ Публичный HTTPS Mini App [${providerLabel}] (200 OK): ${PUBLIC_URL}`);
+    persistPublicUrlToEnv(PUBLIC_URL);
+    await syncTelegramMenuButton();
+  };
+
+  const spawnSshFallback = () => {
     restarting = false;
-    console.log('🌐 Запуск HTTPS-туннеля Cloudflare для Mini App...');
-    const child = spawn(binPath, ['tunnel', '--url', `http://127.0.0.1:${PORT}`, '--no-autoupdate'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
+    pendingCandidate = '';
+    console.log('🌐 Запуск резервного HTTPS-туннеля (OpenSSH localhost.run)...');
+    const nullHosts = process.platform === 'win32' ? 'NUL' : '/dev/null';
+    const child = spawn(
+      'ssh',
+      [
+        '-T',
+        '-o',
+        'StrictHostKeyChecking=no',
+        '-o',
+        `UserKnownHostsFile=${nullHosts}`,
+        '-o',
+        'ServerAliveInterval=25',
+        '-o',
+        'ExitOnForwardFailure=yes',
+        '-R',
+        `80:127.0.0.1:${PORT}`,
+        'nokey@localhost.run',
+      ],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      }
+    );
     activeChild = child;
 
-    const handleLog = (chunk) => {
+    const handleSshLog = (chunk) => {
+      const text = chunk.toString();
+      const m = text.match(/https:\/\/[a-z0-9.-]+\.lhr\.life/i);
+      if (m) {
+        activateCandidateUrl(m[0].replace(/\/+$/, ''), child, 'localhost.run');
+      }
+    };
+
+    child.stdout.on('data', handleSshLog);
+    child.stderr.on('data', handleSshLog);
+    child.on('error', (err) => {
+      console.warn('SSH tunnel error:', err.message);
+    });
+    child.on('exit', () => {
+      if (activeChild === child) activeChild = null;
+      setTimeout(spawnNextTunnel, 4000);
+    });
+  };
+
+  const spawnCloudflared = () => {
+    restarting = false;
+    pendingCandidate = '';
+    let gotUrl = false;
+    console.log('🌐 Запуск HTTPS-туннеля Cloudflare (HTTP/2)...');
+    const child = spawn(
+      cfBinPath,
+      ['tunnel', '--url', `http://127.0.0.1:${PORT}`, '--no-autoupdate', '--protocol', 'http2'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      }
+    );
+    activeChild = child;
+
+    const provisionTimer = setTimeout(() => {
+      if (!gotUrl && activeChild === child && !restarting) {
+        console.warn('⚠️ Cloudflare не выдал URL за 10 сек — переключаемся на резервный HTTPS-туннель (OpenSSH)...');
+        cloudflaredCooldownUntil = Date.now() + 10 * 60 * 1000;
+        restarting = true;
+        try {
+          child.kill();
+        } catch {}
+      }
+    }, 10000);
+    provisionTimer.unref?.();
+
+    const handleCfLog = (chunk) => {
       const text = chunk.toString();
       const urlMatch = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-      if (urlMatch && urlMatch[0] !== PUBLIC_URL) {
-        PUBLIC_URL = urlMatch[0].replace(/\/+$/, '');
-        consecutiveFailures = 0;
-        console.log(`✅ Публичный HTTPS адрес Mini App: ${PUBLIC_URL}`);
-        persistPublicUrlToEnv(PUBLIC_URL);
-        syncTelegramMenuButton();
+      if (urlMatch) {
+        gotUrl = true;
+        clearTimeout(provisionTimer);
+        activateCandidateUrl(urlMatch[0].replace(/\/+$/, ''), child, 'Cloudflare');
       }
-      if (/Unauthorized:\s*Tunnel not found/i.test(text) && !restarting) {
+      if (/status\s*429|Tunnelstore request failed/i.test(text)) {
+        clearTimeout(provisionTimer);
+        console.warn('⚠️ Cloudflare временно ограничил выдачу quick-туннелей (429) — мгновенный переход на резервный HTTPS-туннель!');
+        cloudflaredCooldownUntil = Date.now() + 10 * 60 * 1000; // 10 min cooldown
+        restarting = true;
+        try {
+          child.kill();
+        } catch {}
+      } else if (/Unauthorized:\s*Tunnel not found/i.test(text) && !restarting) {
+        clearTimeout(provisionTimer);
         console.warn('⚠️ Cloudflare закрыл временный туннель — автоматическое пересоздание...');
         restarting = true;
         try {
@@ -1434,20 +1631,34 @@ function startSelfHealingTunnel() {
       }
     };
 
-    child.stdout.on('data', handleLog);
-    child.stderr.on('data', handleLog);
-
+    child.stdout.on('data', handleCfLog);
+    child.stderr.on('data', handleCfLog);
     child.on('exit', () => {
+      clearTimeout(provisionTimer);
       if (activeChild === child) activeChild = null;
-      setTimeout(spawnTunnel, 2500);
+      setTimeout(spawnNextTunnel, cloudflaredCooldownUntil > Date.now() ? 500 : 3500);
     });
   };
 
-  spawnTunnel();
+  const spawnNextTunnel = () => {
+    if (hasCloudflared && Date.now() >= cloudflaredCooldownUntil) {
+      spawnCloudflared();
+    } else {
+      spawnSshFallback();
+    }
+  };
 
-  // Periodic external reachability watchdog every 45s
+  spawnNextTunnel();
+
+  // Periodic external reachability watchdog every 35s
   setInterval(async () => {
-    if (!PUBLIC_URL.includes('trycloudflare.com') || restarting || !activeChild) return;
+    if (
+      (!PUBLIC_URL.includes('trycloudflare.com') && !PUBLIC_URL.includes('lhr.life')) ||
+      restarting ||
+      !activeChild
+    ) {
+      return;
+    }
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 8000);
@@ -1470,7 +1681,7 @@ function startSelfHealingTunnel() {
         activeChild.kill();
       } catch {}
     }
-  }, 45000).unref();
+  }, 35000).unref();
 }
 
 // === TELEGRAM BOT ===
@@ -1488,25 +1699,13 @@ async function startTelegramBot() {
     const me = await bot.api.getMe();
     botUsername = me.username || botUsername;
     console.log(`🤖 Telegram-бот подключен: @${botUsername}`);
-    await syncTelegramMenuButton();
+    if (PUBLIC_URL.startsWith('https://') && (await waitForPublicUrlReady(PUBLIC_URL, 1))) {
+      await syncTelegramMenuButton();
+    }
   } catch (err) {
     console.error('❌ Ошибка подключения BOT_TOKEN:', err.message);
     return;
   }
-
-  const buildMainKeyboard = (tgId) => {
-    const kb = new InlineKeyboard();
-    if (PUBLIC_URL.startsWith('https://')) {
-      kb.webApp('🎓 Открыть «Помощник студентам»', PUBLIC_URL).row();
-    }
-    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(
-      `https://t.me/${botUsername}?start=ref_${tgId}`
-    )}&text=${encodeURIComponent(
-      `Бот «Помощник студентам» делает готовые отчёты в Word со своим титульником ВУЗа, таблицами по ГОСТ и правками разделов! Первые ${INITIAL_FREE_REQUESTS} работы полностью бесплатно 🔥`
-    )}`;
-    kb.url(`🎁 Пригласить друга (+${REFERRAL_BONUS_REQUESTS} запросов бесплатно)`, shareUrl);
-    return kb;
-  };
 
   bot.command('start', async (ctx) => {
     const payload = (ctx.match || '').trim();
@@ -1556,15 +1755,18 @@ async function startTelegramBot() {
       statusLine,
     ].join('\n');
 
-    await ctx.reply(welcome, {
+    const sent = await ctx.reply(welcome, {
       parse_mode: 'Markdown',
       reply_markup: buildMainKeyboard(ctx.from.id),
     });
+    if (sent && sent.message_id) {
+      db.saveWebAppMessage({ chatId: ctx.from.id, messageId: sent.message_id, btnKind: 'main' });
+    }
   });
 
   bot.on('message:text', async (ctx, next) => {
     if ((ctx.message.text || '').startsWith('/')) return next();
-    await ctx.reply(
+    const sent = await ctx.reply(
       [
         '🎓 **Откройте мини-приложение по кнопке ниже**',
         '',
@@ -1578,6 +1780,9 @@ async function startTelegramBot() {
         reply_markup: buildMainKeyboard(ctx.from.id),
       }
     );
+    if (sent && sent.message_id) {
+      db.saveWebAppMessage({ chatId: ctx.from.id, messageId: sent.message_id, btnKind: 'main' });
+    }
   });
 
   bot.command('paysupport', async (ctx) => {
@@ -1792,6 +1997,7 @@ ensureStandardTitleTemplate(db)
   .then(() => {
     app.listen(PORT, () => {
       console.log(`🚀 Сервер и Mini App «Помощник студентам» запущены: http://localhost:${PORT}`);
+      startWindowsKeepAwake();
       startSelfHealingTunnel();
       startTelegramBot();
     });

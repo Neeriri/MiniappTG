@@ -77,6 +77,16 @@ db.exec(`
     added_by TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS bot_webapp_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    btn_kind TEXT NOT NULL DEFAULT 'main',
+    order_id TEXT DEFAULT '',
+    created_at_ms INTEGER NOT NULL,
+    UNIQUE(chat_id, message_id)
+  );
 `);
 
 // Safe schema migrations for existing SQLite databases
@@ -570,6 +580,47 @@ function getStats() {
   };
 }
 
+function saveWebAppMessage({ chatId, messageId, btnKind = 'main', orderId = '' }) {
+  if (!chatId || !messageId) return;
+  db.prepare(
+    `INSERT INTO bot_webapp_messages (chat_id, message_id, btn_kind, order_id, created_at_ms)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(chat_id, message_id) DO UPDATE SET
+       btn_kind = excluded.btn_kind,
+       order_id = excluded.order_id,
+       created_at_ms = excluded.created_at_ms`
+  ).run(String(chatId), Number(messageId), String(btnKind), String(orderId || ''), Date.now());
+
+  // Keep table compact (latest 120 tracked button messages)
+  db.exec(`
+    DELETE FROM bot_webapp_messages
+    WHERE id NOT IN (
+      SELECT id FROM bot_webapp_messages ORDER BY created_at_ms DESC LIMIT 120
+    )
+  `);
+}
+
+function listRecentWebAppMessages(limit = 60) {
+  return db
+    .prepare('SELECT * FROM bot_webapp_messages ORDER BY created_at_ms DESC LIMIT ?')
+    .all(Number(limit));
+}
+
+function removeWebAppMessage(chatId, messageId) {
+  db.prepare('DELETE FROM bot_webapp_messages WHERE chat_id = ? AND message_id = ?').run(
+    String(chatId),
+    Number(messageId)
+  );
+}
+
+function listRecentUserIds(limit = 50) {
+  return db
+    .prepare('SELECT tg_id FROM users ORDER BY created_at DESC LIMIT ?')
+    .all(Number(limit))
+    .map((r) => r.tg_id)
+    .filter((id) => /^\d+$/.test(String(id)));
+}
+
 module.exports = {
   hasActiveSubscription,
   upsertUser,
@@ -596,4 +647,8 @@ module.exports = {
   consumeAndRecordRevision,
   recordPayment,
   getStats,
+  saveWebAppMessage,
+  listRecentWebAppMessages,
+  removeWebAppMessage,
+  listRecentUserIds,
 };
