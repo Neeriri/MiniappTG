@@ -3,6 +3,7 @@ require('dotenv').config();
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
@@ -39,7 +40,7 @@ const BOT_TOKEN = (process.env.BOT_TOKEN || '').trim();
 const HAS_VALID_BOT_TOKEN = Boolean(
   BOT_TOKEN && !BOT_TOKEN.includes('ваш_токен') && BOT_TOKEN.includes(':')
 );
-const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+let PUBLIC_URL = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
 
 const INITIAL_FREE_REQUESTS = Math.max(0, Number(process.env.INITIAL_FREE_REQUESTS ?? 2));
 const PRICE_SINGLE_REQUEST_STARS = Math.max(1, Number(process.env.PRICE_SINGLE_REQUEST_STARS ?? 5));
@@ -340,6 +341,10 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '8mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, publicUrl: PUBLIC_URL, ts: Date.now() });
+});
 
 app.get('/api/jobs/:jobId', (req, res) => {
   const job = activeJobs.get(req.params.jobId);
@@ -1351,6 +1356,123 @@ app.get('/api/orders/:id/download', (req, res) => {
   fs.createReadStream(order.full_path).pipe(res);
 });
 
+async function syncTelegramMenuButton() {
+  if (!bot || !HAS_VALID_BOT_TOKEN || !PUBLIC_URL.startsWith('https://')) return;
+  try {
+    await bot.api.setChatMenuButton({
+      menu_button: {
+        type: 'web_app',
+        text: '🎓 Помощник',
+        web_app: { url: PUBLIC_URL },
+      },
+    });
+    console.log(`🔗 Кнопка меню Telegram обновлена: ${PUBLIC_URL}`);
+  } catch (e) {
+    console.warn('Menu button warning:', e.message);
+  }
+}
+
+function persistPublicUrlToEnv(newUrl) {
+  try {
+    const envPath = path.join(__dirname, '..', '.env');
+    if (!fs.existsSync(envPath)) return;
+    const raw = fs.readFileSync(envPath, 'utf8');
+    const updated = /^PUBLIC_URL=/m.test(raw)
+      ? raw.replace(/^PUBLIC_URL=.*$/m, `PUBLIC_URL=${newUrl}`)
+      : `${raw.trimEnd()}\nPUBLIC_URL=${newUrl}\n`;
+    fs.writeFileSync(envPath, updated, 'utf8');
+  } catch (e) {
+    console.warn('Could not persist PUBLIC_URL to .env:', e.message);
+  }
+}
+
+/**
+ * Self-healing Cloudflare Quick Tunnel supervisor for local hosting:
+ * automatically launches tools/cloudflared, updates PUBLIC_URL + Telegram Menu Button,
+ * and auto-recovers if Cloudflare expires an ephemeral trycloudflare.com subdomain.
+ */
+function startSelfHealingTunnel() {
+  const isCustomPermanentDomain =
+    PUBLIC_URL.startsWith('https://') &&
+    !PUBLIC_URL.includes('trycloudflare.com') &&
+    !PUBLIC_URL.includes('localhost');
+  if (isCustomPermanentDomain) return;
+
+  const exeName = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
+  const binPath = path.join(__dirname, '..', 'tools', exeName);
+  if (!fs.existsSync(binPath)) return;
+
+  let activeChild = null;
+  let restarting = false;
+  let consecutiveFailures = 0;
+
+  const spawnTunnel = () => {
+    restarting = false;
+    console.log('🌐 Запуск HTTPS-туннеля Cloudflare для Mini App...');
+    const child = spawn(binPath, ['tunnel', '--url', `http://127.0.0.1:${PORT}`, '--no-autoupdate'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    activeChild = child;
+
+    const handleLog = (chunk) => {
+      const text = chunk.toString();
+      const urlMatch = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+      if (urlMatch && urlMatch[0] !== PUBLIC_URL) {
+        PUBLIC_URL = urlMatch[0].replace(/\/+$/, '');
+        consecutiveFailures = 0;
+        console.log(`✅ Публичный HTTPS адрес Mini App: ${PUBLIC_URL}`);
+        persistPublicUrlToEnv(PUBLIC_URL);
+        syncTelegramMenuButton();
+      }
+      if (/Unauthorized:\s*Tunnel not found/i.test(text) && !restarting) {
+        console.warn('⚠️ Cloudflare закрыл временный туннель — автоматическое пересоздание...');
+        restarting = true;
+        try {
+          child.kill();
+        } catch {}
+      }
+    };
+
+    child.stdout.on('data', handleLog);
+    child.stderr.on('data', handleLog);
+
+    child.on('exit', () => {
+      if (activeChild === child) activeChild = null;
+      setTimeout(spawnTunnel, 2500);
+    });
+  };
+
+  spawnTunnel();
+
+  // Periodic external reachability watchdog every 45s
+  setInterval(async () => {
+    if (!PUBLIC_URL.includes('trycloudflare.com') || restarting || !activeChild) return;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(`${PUBLIC_URL}/api/health`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (res.ok) {
+        consecutiveFailures = 0;
+        return;
+      }
+      consecutiveFailures += 1;
+    } catch {
+      consecutiveFailures += 1;
+    }
+
+    if (consecutiveFailures >= 2 && activeChild && !restarting) {
+      console.warn('⚠️ Внешняя проверка PUBLIC_URL не прошла 2 раза подряд — перезапуск туннеля...');
+      consecutiveFailures = 0;
+      restarting = true;
+      try {
+        activeChild.kill();
+      } catch {}
+    }
+  }, 45000).unref();
+}
+
 // === TELEGRAM BOT ===
 async function startTelegramBot() {
   if (!HAS_VALID_BOT_TOKEN) {
@@ -1366,18 +1488,7 @@ async function startTelegramBot() {
     const me = await bot.api.getMe();
     botUsername = me.username || botUsername;
     console.log(`🤖 Telegram-бот подключен: @${botUsername}`);
-
-    if (PUBLIC_URL.startsWith('https://')) {
-      await bot.api
-        .setChatMenuButton({
-          menu_button: {
-            type: 'web_app',
-            text: '🎓 Помощник',
-            web_app: { url: PUBLIC_URL },
-          },
-        })
-        .catch((e) => console.warn('Menu button warning:', e.message));
-    }
+    await syncTelegramMenuButton();
   } catch (err) {
     console.error('❌ Ошибка подключения BOT_TOKEN:', err.message);
     return;
@@ -1681,6 +1792,7 @@ ensureStandardTitleTemplate(db)
   .then(() => {
     app.listen(PORT, () => {
       console.log(`🚀 Сервер и Mini App «Помощник студентам» запущены: http://localhost:${PORT}`);
+      startSelfHealingTunnel();
       startTelegramBot();
     });
   })
