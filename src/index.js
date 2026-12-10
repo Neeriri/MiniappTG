@@ -283,10 +283,19 @@ async function sendDocxToTelegramChat(tgId, order, customCaption = '') {
   }
 
   try {
+    const defaultCaption = [
+      `✅ Документ готов!`,
+      ``,
+      `📄 «${order.title}»`,
+      `📐 Формат: Word (.docx) по ГОСТу`,
+      ``,
+      order.kind === 'report'
+        ? `Нужно что-то изменить? Нажмите «✏️ Внести правку» под файлом.`
+        : `Все ваши документы сохранены во вкладке «📂 Мои работы».`,
+    ].join('\n');
+
     await bot.api.sendDocument(tgId, new InputFile(filePath, fileName), {
-      caption:
-        customCaption ||
-        `✅ Ваш готовый документ Word: «${order.title}»\n\nФайл оформлен по ГОСТ и готов к сдаче! 🎓\nЕсли нужно что-то поправить — нажмите кнопку «✏️ Внести правку» под файлом.`,
+      caption: customCaption || defaultCaption,
       reply_markup: replyMarkup,
     });
     return true;
@@ -920,7 +929,12 @@ app.post('/api/orders/:id/revise', async (req, res) => {
     await sendDocxToTelegramChat(
       auth.tgId,
       updatedOrder,
-      `✏️ Обновлённый отчёт «${updatedOrder.title}» (правка №${updatedOrder.revision_count})\n${aiRev.changeSummary}`
+      [
+        `✏️ Правка №${updatedOrder.revision_count} готова!`,
+        ``,
+        `📄 Отчёт: «${updatedOrder.title}»`,
+        `🔹 Изменено: ${aiRev.changeSummary}`,
+      ].join('\n')
     );
 
     const blocks = aiRev.reportData.blocks || [];
@@ -1407,21 +1421,26 @@ async function startTelegramBot() {
 
     const isSub = db.hasActiveSubscription(user);
     const statusLine = isSub
-      ? `🌟 Активна **Подписка** до ${new Date(user.subscription_until).toLocaleDateString('ru-RU')}`
-      : `🎁 Доступно бесплатных запросов: **${user.free_credits}**`;
+      ? `🌟 Ваш статус: **PRO-подписка** до ${new Date(user.subscription_until).toLocaleDateString('ru-RU')}`
+      : `🎁 Ваш баланс: **${user.free_credits} беспл. запр.**`;
 
     const welcome = [
-      `Привет, ${ctx.from.first_name || 'студент'}! 👋`,
+      `👋 Привет, **${ctx.from.first_name || 'студент'}**!`,
       '',
-      '👇 **Для работы бота обязательно зайдите в мини-приложение** — нажмите кнопку **«🎓 Открыть Помощник студентам»** ниже (или кнопку меню слева от поля ввода). Вся генерация отчётов, билетов, задач и внесение правок проходят внутри приложения!',
+      '🚀 **Как пользоваться ботом:**',
+      'Нажмите кнопку **«🎓 Открыть Помощник студентам»** ниже — вся работа и правки проходят внутри мини-приложения.',
       '',
-      'Что умеет **Помощник студентам**:',
-      '1️⃣ **Отчёты, лабы и рефераты в Word (.docx)** со своим титульником ВУЗа, таблицами по ГОСТ и **5 бесплатными правками в 1-й час** (история всех работ сохраняется в приложении).',
-      '2️⃣ **Ответы на билеты (`.docx`) и решение задач** (физика, матан, химия — по тексту или фото).',
+      '📚 **Что умеет приложение:**',
+      '• 📄 **Отчёты, лабы и рефераты** в Word (`.docx`) по ГОСТу',
+      '• 🏛 **Ваш титульник ВУЗа** (из примера работы или шаблон ГОСТ)',
+      '• 📊 **Таблицы ГОСТ и скриншоты** в нужных местах текста',
+      '• ✏️ **Правки разделов** (5 бесплатных в 1-й час, история сохраняется)',
+      '• 📝 **Ответы на билеты** (`.docx`) и **решение задач** по тексту/фото',
       '',
-      `✨ Новым пользователям — **${INITIAL_FREE_REQUESTS} любых запроса полностью бесплатно**!`,
-      `⭐️ Далее: **1 запрос — ${PRICE_SINGLE_REQUEST_STARS} ⭐️** | **Подписка на месяц — ${PRICE_SUBSCRIPTION_STARS} ⭐️**`,
-      `🤝 Пригласил 1 друга = **+${REFERRAL_BONUS_REQUESTS} запросов бесплатно**!`,
+      '💎 **Тарифы:**',
+      `• Первые **${INITIAL_FREE_REQUESTS} запроса** — бесплатно`,
+      `• 1 запрос — **${PRICE_SINGLE_REQUEST_STARS} ⭐️**  |  Безлимит на 30 дней — **${PRICE_SUBSCRIPTION_STARS} ⭐️**`,
+      `• За каждого друга — **+${REFERRAL_BONUS_REQUESTS} запросов бесплатно**`,
       '',
       statusLine,
     ].join('\n');
@@ -1435,7 +1454,14 @@ async function startTelegramBot() {
   bot.on('message:text', async (ctx, next) => {
     if ((ctx.message.text || '').startsWith('/')) return next();
     await ctx.reply(
-      '👇 Для создания отчётов, решения задач и внесения правок зайдите в мини-приложение по кнопке **«🎓 Открыть Помощник студентам»** ниже!',
+      [
+        '🎓 **Откройте мини-приложение по кнопке ниже**',
+        '',
+        'Внутри приложения можно:',
+        '• создать отчёт, лабу или реферат в Word',
+        '• собрать ответы на билеты или решить задачи',
+        '• внести правку в любой созданный отчёт',
+      ].join('\n'),
       {
         parse_mode: 'Markdown',
         reply_markup: buildMainKeyboard(ctx.from.id),

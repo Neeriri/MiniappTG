@@ -125,8 +125,8 @@ function renderCodeBlockParagraphs(codeText, fmt) {
     (codeLine) =>
       new Paragraph({
         alignment: AlignmentType.LEFT,
-        indent: { left: convertMillimetersToTwip(4), firstLine: 0 },
-        spacing: { line: 240, before: 8, after: 8 },
+        indent: { left: 0, right: 0, firstLine: 0 },
+        spacing: { before: 0, after: 0, line: 240 },
         children: [
           new TextRun({
             text: codeLine.replace(/\t/g, '    ') || ' ',
@@ -189,9 +189,9 @@ function renderRichBodyParagraphs(text, fmt, inlinePrefixLabel = '') {
       const headingText = trimmed.replace(/^#{1,4}\s+/, '');
       paragraphs.push(
         new Paragraph({
-          alignment: AlignmentType.LEFT,
-          indent: { firstLine: fmt.firstLineTwips },
-          spacing: { before: 140, after: 80, line: fmt.lineSpacingTwips },
+          alignment: fmt.alignment,
+          indent: { left: 0, right: 0, firstLine: fmt.firstLineTwips },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [...leadRuns, ...parseInlineRuns(headingText, fmt, { bold: true })],
         })
       );
@@ -204,10 +204,11 @@ function renderRichBodyParagraphs(text, fmt, inlinePrefixLabel = '') {
         new Paragraph({
           alignment: fmt.alignment,
           indent: {
-            left: convertMillimetersToTwip(12.5),
-            firstLine: 0,
+            left: 0,
+            right: 0,
+            firstLine: fmt.firstLineTwips,
           },
-          spacing: { before: 30, after: 30, line: fmt.lineSpacingTwips },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [
             ...leadRuns,
             new TextRun({
@@ -228,10 +229,11 @@ function renderRichBodyParagraphs(text, fmt, inlinePrefixLabel = '') {
         new Paragraph({
           alignment: fmt.alignment,
           indent: {
-            left: convertMillimetersToTwip(8),
-            firstLine: 0,
+            left: 0,
+            right: 0,
+            firstLine: fmt.firstLineTwips,
           },
-          spacing: { before: 40, after: 40, line: fmt.lineSpacingTwips },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [
             ...leadRuns,
             new TextRun({
@@ -250,8 +252,8 @@ function renderRichBodyParagraphs(text, fmt, inlinePrefixLabel = '') {
     paragraphs.push(
       new Paragraph({
         alignment: fmt.alignment,
-        indent: { firstLine: fmt.firstLineTwips },
-        spacing: { before: 0, after: 80, line: fmt.lineSpacingTwips },
+        indent: { left: 0, right: 0, firstLine: fmt.firstLineTwips },
+        spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
         children: [...leadRuns, ...parseInlineRuns(trimmed, fmt)],
       })
     );
@@ -306,9 +308,9 @@ function buildSingleBwTable(headers, rowsSlice, colCount, fmt, keepAllTogether =
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              indent: { firstLine: 0 },
+              indent: { left: 0, right: 0, firstLine: 0 },
               keepNext: true,
-              spacing: { before: 20, after: 20, line: 240 },
+              spacing: { before: 0, after: 0, line: 240 },
               children: [
                 new TextRun({
                   text: String(headers[c] ?? ''),
@@ -347,9 +349,9 @@ function buildSingleBwTable(headers, rowsSlice, colCount, fmt, keepAllTogether =
           children: [
             new Paragraph({
               alignment: AlignmentType.LEFT,
-              indent: { firstLine: 0 },
+              indent: { left: 0, right: 0, firstLine: 0 },
               keepNext: keepAllTogether && !isLast,
-              spacing: { before: 20, after: 20, line: 260 },
+              spacing: { before: 0, after: 0, line: 240 },
               children: parseInlineRuns(val, fmt, { size: cellFontSize, color: '000000' }),
             }),
           ],
@@ -408,9 +410,9 @@ function renderGostTableElements(tableBlock, tableNumber, fmt, pageTracker = nul
     elements.push(
       new Paragraph({
         alignment: AlignmentType.LEFT,
-        indent: { firstLine: 0 },
+        indent: { left: 0, right: 0, firstLine: fmt.firstLineTwips },
         keepNext: true,
-        spacing: { before: 180, after: 80, line: 240 },
+        spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
         children: [
           new TextRun({
             text: `Таблица ${tableNumber} — ${rawCaption || 'Сводные данные'}`,
@@ -422,7 +424,6 @@ function renderGostTableElements(tableBlock, tableNumber, fmt, pageTracker = nul
       })
     );
     elements.push(buildSingleBwTable(headers, rows, colCount, fmt, true));
-    elements.push(new Paragraph({ spacing: { before: 60, after: 60 }, children: [] }));
 
     if (pageTracker) {
       if (totalTableLines <= remainingOnPage) {
@@ -438,7 +439,6 @@ function renderGostTableElements(tableBlock, tableNumber, fmt, pageTracker = nul
   let cursor = 0;
   let avail = remainingOnPage >= 6 + headerLines ? remainingOnPage : linesPerPage;
   if (remainingOnPage < 6 + headerLines && pageTracker) {
-    // Move start of table to fresh page if less than ~6 lines left
     elements.push(new Paragraph({ children: [new PageBreak()] }));
     pageTracker.usedLines = 0;
     avail = linesPerPage;
@@ -471,9 +471,9 @@ function renderGostTableElements(tableBlock, tableNumber, fmt, pageTracker = nul
     elements.push(
       new Paragraph({
         alignment: AlignmentType.LEFT,
-        indent: { firstLine: 0 },
+        indent: { left: 0, right: 0, firstLine: partIndex === 0 ? fmt.firstLineTwips : 0 },
         keepNext: true,
-        spacing: { before: partIndex === 0 ? 180 : 60, after: 80, line: 240 },
+        spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
         children: [
           new TextRun({
             text: captionText,
@@ -494,7 +494,6 @@ function renderGostTableElements(tableBlock, tableNumber, fmt, pageTracker = nul
     partIndex += 1;
   }
 
-  elements.push(new Paragraph({ spacing: { before: 60, after: 60 }, children: [] }));
   return elements;
 }
 
@@ -1065,16 +1064,15 @@ async function buildReportDocx(opts) {
       const lvl = Number(block.level) === 2 ? 2 : 1;
       const text = String(block.text || '').trim();
       if (!text) continue;
-      addTrackedLines(2.5);
+      addTrackedLines(2);
       children.push(
         new Paragraph({
-          heading: lvl === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2,
-          alignment: lvl === 1 ? AlignmentType.CENTER : AlignmentType.LEFT,
-          indent: { firstLine: lvl === 1 ? 0 : fmt.firstLineTwips },
+          alignment: lvl === 1 ? AlignmentType.CENTER : fmt.alignment,
+          indent: { left: 0, right: 0, firstLine: lvl === 1 ? 0 : fmt.firstLineTwips },
           keepNext: true,
           spacing: {
-            before: lvl === 1 ? 220 : 160,
-            after: lvl === 1 ? 120 : 80,
+            before: 0,
+            after: 0,
             line: fmt.lineSpacingTwips,
           },
           children: [
@@ -1082,7 +1080,7 @@ async function buildReportDocx(opts) {
               text,
               bold: true,
               font: fmt.fontFamily,
-              size: lvl === 1 ? fmt.sizeHalfPt + 2 : fmt.sizeHalfPt,
+              size: fmt.sizeHalfPt,
               color: '000000',
             }),
           ],
@@ -1111,9 +1109,9 @@ async function buildReportDocx(opts) {
       children.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          indent: { firstLine: 0 },
+          indent: { left: 0, right: 0, firstLine: 0 },
           keepNext: true,
-          spacing: { before: 160, after: 60, line: 240 },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [
             new ImageRun({
               type: imgData.imgType,
@@ -1134,8 +1132,8 @@ async function buildReportDocx(opts) {
       children.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          indent: { firstLine: 0 },
-          spacing: { before: 40, after: 160, line: 240 },
+          indent: { left: 0, right: 0, firstLine: 0 },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [
             new TextRun({
               text: `Рисунок ${figureNumber} — ${cleanCaption}`,
@@ -1185,8 +1183,8 @@ async function buildReportDocx(opts) {
                   children: [
                     new Paragraph({
                       alignment: AlignmentType.CENTER,
-                      indent: { firstLine: 0 },
-                      spacing: { before: 80, after: 80, line: 240 },
+                      indent: { left: 0, right: 0, firstLine: 0 },
+                      spacing: { before: 0, after: 0, line: 240 },
                       children: [
                         new TextRun({
                           text: `[ Место для рисунка: ${hint} ]`,
@@ -1208,8 +1206,8 @@ async function buildReportDocx(opts) {
       children.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          indent: { firstLine: 0 },
-          spacing: { before: 60, after: 160, line: 240 },
+          indent: { left: 0, right: 0, firstLine: 0 },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [
             new TextRun({
               text: `Рисунок ${figureNumber} — ${cleanCaption}`,
@@ -1239,9 +1237,9 @@ async function buildReportDocx(opts) {
         children.push(
           new Paragraph({
             alignment: AlignmentType.LEFT,
-            indent: { firstLine: 0 },
+            indent: { left: 0, right: 0, firstLine: fmt.firstLineTwips },
             keepNext: true,
-            spacing: { before: 140, after: 60, line: fmt.lineSpacingTwips },
+            spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
             children: [
               new TextRun({
                 text: String(block.title).trim(),
@@ -1285,9 +1283,9 @@ async function buildReportDocx(opts) {
     children.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        indent: { firstLine: 0 },
+        indent: { left: 0, right: 0, firstLine: 0 },
         keepNext: true,
-        spacing: { before: 160, after: 60, line: 240 },
+        spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
         children: [
           new ImageRun({
             type: imgData.imgType,
@@ -1300,13 +1298,14 @@ async function buildReportDocx(opts) {
     children.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        indent: { firstLine: 0 },
-        spacing: { before: 40, after: 160, line: 240 },
+        indent: { left: 0, right: 0, firstLine: 0 },
+        spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
         children: [
           new TextRun({
             text: `Рисунок ${figureNumber} — Результат выполнения задания`,
             font: fmt.fontFamily,
             size: fmt.sizeHalfPt,
+            color: '000000',
           }),
         ],
       })
@@ -1353,8 +1352,8 @@ async function buildTicketsDocx(opts) {
     new Paragraph({
       heading: HeadingLevel.HEADING_1,
       alignment: AlignmentType.CENTER,
-      indent: { firstLine: 0 },
-      spacing: { before: 120, after: 200, line: fmt.lineSpacingTwips },
+      indent: { left: 0, right: 0, firstLine: 0 },
+      spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
       children: [
         new TextRun({
           text: docHeader,
@@ -1372,21 +1371,21 @@ async function buildTicketsDocx(opts) {
     blocks = [{ blockTitle: '', items: opts.items }];
   }
 
-  blocks.forEach((block, bIdx) => {
+  blocks.forEach((block) => {
     if (block.blockTitle && block.blockTitle.trim()) {
       children.push(
         new Paragraph({
           heading: HeadingLevel.HEADING_2,
-          alignment: AlignmentType.LEFT,
-          indent: { firstLine: 0 },
-          spacing: { before: bIdx === 0 ? 120 : 280, after: 120, line: fmt.lineSpacingTwips },
+          alignment: AlignmentType.CENTER,
+          indent: { left: 0, right: 0, firstLine: 0 },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           shading: undefined,
           children: [
             new TextRun({
               text: block.blockTitle.trim(),
               bold: true,
               font: fmt.fontFamily,
-              size: fmt.sizeHalfPt + 2,
+              size: fmt.sizeHalfPt,
               color: '000000',
             }),
           ],
@@ -1400,8 +1399,8 @@ async function buildTicketsDocx(opts) {
       children.push(
         new Paragraph({
           alignment: fmt.alignment,
-          indent: { firstLine: 0 },
-          spacing: { before: 160, after: 60, line: fmt.lineSpacingTwips },
+          indent: { left: 0, right: 0, firstLine: fmt.firstLineTwips },
+          spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
           children: [
             new TextRun({
               text: `${prefix} ${item.question}`,
@@ -1423,8 +1422,8 @@ async function buildTicketsDocx(opts) {
         children.push(
           new Paragraph({
             alignment: fmt.alignment,
-            indent: { firstLine: fmt.firstLineTwips },
-            spacing: { before: 0, after: 80, line: fmt.lineSpacingTwips },
+            indent: { left: 0, right: 0, firstLine: fmt.firstLineTwips },
+            spacing: { before: 0, after: 0, line: fmt.lineSpacingTwips },
             children: [
               new TextRun({
                 text: 'Ответ: ',

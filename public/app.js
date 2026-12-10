@@ -135,20 +135,52 @@
   bindSegmented('repVolumeSelector', (val) => (state.reportVolume = val));
   bindSegmented('qVolumeSelector', (val) => (state.answerVolume = val));
 
-  document.getElementById('btnToggleFallbackUni').addEventListener('click', () => {
-    document.getElementById('fallbackUniFields').classList.toggle('hidden');
-  });
-  document.getElementById('btnToggleRepFormat').addEventListener('click', () => {
-    document.getElementById('reportFormatMount').classList.toggle('hidden');
-  });
-  document.getElementById('btnToggleQFormat').addEventListener('click', () => {
-    document.getElementById('ticketsFormatMount').classList.toggle('hidden');
-  });
+  function bindCollapseToggle(btnId, bodyId) {
+    const btn = document.getElementById(btnId);
+    const body = document.getElementById(bodyId);
+    if (!btn || !body) return;
+    btn.addEventListener('click', () => {
+      body.classList.toggle('hidden');
+    });
+  }
+
+  bindCollapseToggle('btnToggleFallbackUni', 'fallbackUniFields');
+  bindCollapseToggle('btnToggleExtraTitle', 'extraTitleFields');
+  bindCollapseToggle('btnToggleTablesCard', 'tablesCollapseBody');
+  bindCollapseToggle('btnToggleShotsCard', 'shotsCollapseBody');
+  bindCollapseToggle('btnToggleRepFormat', 'repFormatAndUrlBody');
+  bindCollapseToggle('btnToggleQSources', 'qSourcesBody');
+  bindCollapseToggle('btnToggleQFormat', 'ticketsFormatMount');
+
+  function updateUniHintBadge() {
+    const badge = document.getElementById('uniHintBadge');
+    if (!badge) return;
+    const hasCustomTitle =
+      Boolean(state.repTitleFile) ||
+      state.repSourceFiles.some((f) => f.name.toLowerCase().endsWith('.docx')) ||
+      Boolean(state.me?.savedTitleFileName);
+
+    if (hasCustomTitle) {
+      badge.textContent = 'есть ваш титульник ✓';
+      badge.classList.add('is-ready');
+    } else {
+      badge.textContent = 'нужен без своего титульника';
+      badge.classList.remove('is-ready');
+    }
+  }
 
   // === GOST TABLE BUILDER ===
   const tableReqsBox = document.getElementById('tableRequestsContainer');
+  function updateTablesCountBadge() {
+    const badge = document.getElementById('tablesCountBadge');
+    if (!badge) return;
+    badge.textContent = `${state.repTableReqs.length} шт.`;
+    badge.classList.toggle('has-items', state.repTableReqs.length > 0);
+  }
+
   function renderTableRequests() {
     tableReqsBox.innerHTML = '';
+    updateTablesCountBadge();
     state.repTableReqs.forEach((item, idx) => {
       const el = document.createElement('div');
       el.className = 'table-req-item';
@@ -211,7 +243,9 @@
   document.getElementById('btnClearSavedTitle').addEventListener('click', async () => {
     try {
       await apiFetch('/api/profile/title-file', { method: 'DELETE' });
+      if (state.me) state.me.savedTitleFileName = null;
       document.getElementById('savedTitleBanner').classList.add('hidden');
+      updateUniHintBadge();
       showToast('Сохранённый титульник удалён');
     } catch (err) {
       showToast(err.message);
@@ -222,8 +256,16 @@
   const repScreenshotsInput = document.getElementById('repScreenshotsInput');
   const screenshotsGrid = document.getElementById('screenshotsGrid');
 
+  function updateShotsCountBadge() {
+    const badge = document.getElementById('shotsCountBadge');
+    if (!badge) return;
+    badge.textContent = `${state.repScreenshots.length} / 10`;
+    badge.classList.toggle('has-items', state.repScreenshots.length > 0);
+  }
+
   function renderScreenshots() {
     screenshotsGrid.innerHTML = '';
+    updateShotsCountBadge();
     state.repScreenshots.forEach((entry, idx) => {
       const url = URL.createObjectURL(entry.file);
       const row = document.createElement('div');
@@ -265,6 +307,7 @@
 
     const render = () => {
       listEl.innerHTML = '';
+      if (stateKey === 'repSourceFiles') updateUniHintBadge();
       state[stateKey].forEach((f, idx) => {
         const chip = document.createElement('div');
         chip.className = 'attached-chip';
@@ -318,7 +361,9 @@
       },
     ];
     renderTableRequests();
-    showToast('Подставлен пример КАИ + таблица результатов тестирования');
+    document.getElementById('extraTitleFields')?.classList.remove('hidden');
+    document.getElementById('tablesCollapseBody')?.classList.remove('hidden');
+    showToast('Подставлен пример отчёта с таблицей ГОСТ');
   });
 
   // Sample Questions
@@ -428,19 +473,19 @@
     if (order.kind === 'report') {
       const s = order.previewSummary || {};
       box.innerHTML = `
-        <div><b>Тема:</b> ${esc(s.topic || order.title)}</div>
+        <div class="preview-topic-line"><b>Тема:</b> ${esc(s.topic || order.title)}</div>
         ${
           order.customTitleUsed
-            ? `<div style="color:#34d399; margin-top:4px;">🏛 Вшит ваш титульник: ${esc(
+            ? `<div style="color:#34d399; font-size:12.5px; margin-bottom:4px;">🏛 Титульник: ${esc(
                 order.customTitleUsed
               )}</div>`
             : ''
         }
-        <div style="margin-top:6px; color:#93c5fd;">
-          Блоков ГОСТ: <b>${s.blocksCount || 0}</b> |
-          Рисунков: <b>${s.imagesCount || 0}</b> |
-          Таблиц: <b>${s.tablesCount || 0}</b> |
-          Листингов кода: <b>${s.codeCount || 0}</b>
+        <div class="preview-stats-chips">
+          <div class="preview-chip"><span>📑 Блоков ГОСТ</span><b>${s.blocksCount || 0}</b></div>
+          <div class="preview-chip"><span>📊 Таблиц</span><b>${s.tablesCount || 0}</b></div>
+          <div class="preview-chip"><span>🖼️ Рисунков</span><b>${s.imagesCount || 0}</b></div>
+          <div class="preview-chip"><span>💻 Листингов</span><b>${s.codeCount || 0}</b></div>
         </div>
       `;
     } else if (Array.isArray(order.previewBlocks) && order.previewBlocks.length) {
@@ -784,6 +829,18 @@
     }
   });
 
+  function formatOrderDate(raw) {
+    if (!raw) return '';
+    const d = new Date(raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
   function renderOrders(orders = []) {
     const box = document.getElementById('ordersList');
     if (!orders.length) {
@@ -797,16 +854,27 @@
       const revInfo = o.revisionCount > 0 ? ` · правок: ${o.revisionCount}` : '';
       const icon = o.kind === 'report' ? '📄' : o.kind === 'tasks' ? '🧮' : '📝';
       const typeLabel =
-        o.kind === 'tasks' ? 'Карточка формул (.html)' : `Готовый .docx${revInfo}`;
+        o.kind === 'report'
+          ? `Отчёт Word (.docx)${revInfo}`
+          : o.kind === 'tasks'
+          ? 'Решение задач (.html)'
+          : 'Билеты Word (.docx)';
+      const dateStr = formatOrderDate(o.createdAt);
+
       row.innerHTML = `
-        <div class="order-meta">
-          <h4>${icon} ${esc(o.title)}</h4>
-          <span>${typeLabel}</span>
+        <div class="order-top">
+          <div class="order-meta">
+            <h4>${icon} ${esc(o.title)}</h4>
+            <div class="order-sub-pills">
+              <span class="order-type-pill">${typeLabel}</span>
+              ${dateStr ? `<span class="order-date-lbl">${esc(dateStr)}</span>` : ''}
+            </div>
+          </div>
         </div>
         <div class="order-btns">
           ${
             o.canRevise
-              ? `<button type="button" class="chip-btn btn-open-rev">✏️ Правки</button>`
+              ? `<button type="button" class="chip-btn btn-open-rev">✏️ Правка</button>`
               : ''
           }
           ${
@@ -815,7 +883,7 @@
               : ''
           }
           <a href="${o.fullDownloadUrl}" target="_blank" class="chip-btn chip-accent" style="text-decoration:none;">${
-            o.kind === 'tasks' ? '📱' : '📥'
+            o.kind === 'tasks' ? '📱 Открыть' : '📥 Скачать'
           }</a>
         </div>
       `;
@@ -888,6 +956,7 @@
       } else {
         document.getElementById('savedTitleBanner').classList.add('hidden');
       }
+      updateUniHintBadge();
 
       if (!loadProfile._loadedFields && data.savedTitle) {
         populateSavedTitleFields(data.savedTitle);
