@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Помощник студентам — Отчёты и Ответы в Word</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero-header">
+      <div class="brand-row">
+        <div class="brand-logo">🎓</div>
+        <div class="brand-info">
+          <h1>Помощник студентам</h1>
+          <p>Отчёты по ГОСТу, таблицы, правки и билеты в Word</p>
+        </div>
+        <button type="button" class="credits-pill" id="creditsPill">
+          🎁 <span id="quotaBadgeText">2 запр.</span>
+        </button>
+      </div>
+
+      <nav class="tabs-bar four-tabs">
+        <button class="tab-btn active" data-tab="report">📄 Отчёт</button>
+        <button class="tab-btn" data-tab="tickets">📝 Билеты</button>
+        <button class="tab-btn" data-tab="history">📂 Мои работы</button>
+        <button class="tab-btn" data-tab="profile">⭐️ Тарифы</button>
+      </nav>
+    </header>
+
+    <!-- TAB 1: REPORT GENERATOR -->
+    <main id="tab-report" class="tab-panel active">
+      <!-- Quick resume banner for latest report so revisions are always 1 tap away after reopening! -->
+      <div id="latestReportBanner" class="file-pill-banner hidden" style="margin-bottom:12px;">
+        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">🕒 Последний отчёт: <b id="latestReportTitle">...</b></span>
+        <button type="button" class="chip-btn chip-accent" id="btnQuickReviseLatest" style="flex-shrink:0;">✏️ Внести правку</button>
+      </div>
+
+      <section class="card">
+        <div class="card-header-row">
+          <h2>Отчёт в Word (.docx)</h2>
+          <button type="button" class="chip-btn" id="btnSampleReport">✨ Пример КАИ</button>
+        </div>
+        <p class="hint-text">Введи данные, прикрепи титульник своего ВУЗа и задание — Kimi K2.5 напишет отчёт, построит таблицы и соберёт <b>.docx</b>.</p>
+
+        <label class="field-label">Тема работы *</label>
+        <input type="text" id="repTopic" class="input" placeholder="Например: Работа с файлами" />
+
+        <div class="two-cols">
+          <div>
+            <label class="field-label" id="lblRepFio">ФИО студента *</label>
+            <input type="text" id="repStudentName" class="input" placeholder="Хаметов Н.Ф. (или из титульника)" />
+          </div>
+          <div>
+            <label class="field-label">Группа *</label>
+            <input type="text" id="repStudentGroup" class="input" placeholder="4333" />
+          </div>
+        </div>
+
+        <div id="uniRequiredWrapper">
+          <label class="field-label" id="lblRepUni">ВУЗ / Колледж * <span style="font-weight:400; color:#94a3b8;">(если не скинут свой титульник)</span></label>
+          <input type="text" id="repUniversity" class="input" placeholder="Например: КНИТУ-КАИ, Колледж КИТ" />
+        </div>
+
+        <div class="two-cols">
+          <div>
+            <label class="field-label">Дисциплина</label>
+            <input type="text" id="repSubject" class="input" placeholder="Системное программирование" />
+          </div>
+          <div>
+            <label class="field-label">Вид и № работы</label>
+            <input type="text" id="repWorkType" class="input" value="Лабораторная работа № 1" />
+          </div>
+        </div>
+
+        <div class="two-cols">
+          <div>
+            <label class="field-label">Проверил (препод)</label>
+            <input type="text" id="repTeacherName" class="input" placeholder="Григорьева В.В." />
+          </div>
+          <div>
+            <label class="field-label">Город и год</label>
+            <div class="two-cols" style="gap:6px;">
+              <input type="text" id="repCity" class="input" placeholder="Город" value="Казань" />
+              <input type="number" id="repYear" class="input" value="2026" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Custom Sample Work with Title Page & Sources (Up to 2 files) -->
+      <section class="card">
+        <div class="card-header-row">
+          <h3>🏛 Пример вашей работы (титульник) и файлы</h3>
+          <span class="saved-badge">До 2 файлов</span>
+        </div>
+        <p class="hint-text">
+          Скинь до 2 файлов (например, <b>свою прошлую работу .docx с титульником</b> + методичку/код): алгоритм сам поймёт, что <b>1-я страница — это титульник</b> (и возьмёт ФИО оттуда, если поле пустое), а <b>остальные страницы — пример данных для ИИ</b>.<br/>
+          <i>Если файл не скидывать — возьмём стандартный шаблон ГОСТ из БД и подставим ваши ВУЗ, ФИО, группу и тему.</i>
+        </p>
+
+        <div id="savedTitleBanner" class="file-pill-banner hidden">
+          <span>✅ Сохранён ваш титульник: <b id="savedTitleNameLabel">titulnik.docx</b></span>
+          <button type="button" class="mini-danger-btn" id="btnClearSavedTitle">Сбросить</button>
+        </div>
+
+        <label class="file-picker-btn">
+          <input type="file" id="repSourcesInput" accept=".docx,.pdf,.txt,.md,.c,.cpp,.h,.py,.cs,.java,.js,.ts,.sql,.html" multiple hidden />
+          <span>📂 Прикрепить до 2 файлов (пример работы с титульником / методичка / код)</span>
+        </label>
+        <div id="repSourcesList" class="attached-list"></div>
+
+        <!-- Hidden legacy inputs kept for compatibility -->
+        <input type="file" id="repTitleFileInput" accept=".docx,image/*" hidden />
+        <span id="repTitleFileLabel" class="hidden"></span>
+        <button type="button" id="btnToggleFallbackUni" class="hidden"></button>
+        <div id="fallbackUniFields" class="hidden"></div>
+      </section>
+
+      <!-- Task, Volume, Tables, Screenshots, Sources -->
+      <section class="card">
+        <h3>📋 Задание, объём и таблицы</h3>
+
+        <label class="field-label">Текст задания *</label>
+        <textarea id="repTaskText" class="textarea" rows="4" placeholder="Опиши задание работы (или прикрепи файл методички ниже)..."></textarea>
+
+        <label class="field-label">Объём отчёта</label>
+        <div class="segmented" id="repVolumeSelector">
+          <button type="button" class="seg-btn" data-value="short">⚡ Краткий</button>
+          <button type="button" class="seg-btn active" data-value="medium">📘 Средний</button>
+          <button type="button" class="seg-btn" data-value="large">🏛 Объёмный</button>
+        </div>
+
+        <!-- GOST TABLE BUILDER -->
+        <div class="table-builder-box">
+          <div class="card-header-row" style="margin-bottom:4px;">
+            <span style="font-size:13.5px; font-weight:700;">📊 Таблицы по ГОСТу в отчёте</span>
+            <button type="button" class="chip-btn chip-accent" id="btnAddTableReq">+ Добавить таблицу</button>
+          </div>
+          <p class="hint-text" style="margin:2px 0 8px;">Выбери категорию таблицы и напиши, какую именно часть работы оформить таблицей.</p>
+          <div id="tableRequestsContainer" class="table-reqs-list"></div>
+        </div>
+
+        <!-- OPTIONAL SCREENSHOTS (auto-compressed to 1280px JPEG) -->
+        <label class="field-label" style="margin-top:14px;">Скриншоты работы (необязательно, до 10 шт.)</label>
+        <label class="upload-dropzone">
+          <input type="file" id="repScreenshotsInput" accept="image/*" multiple hidden />
+          <div class="drop-title">🖼️ Прикрепить скриншоты</div>
+          <div class="drop-sub">Автосжатие 1280px + вставка по центру «Рисунок 1 — ...»</div>
+        </label>
+        <div id="screenshotsGrid" class="screenshots-list-cards"></div>
+
+        <!-- OPTIONAL URL SOURCE -->
+        <label class="field-label" style="margin-top:14px;">Ссылка на источник (необязательно)</label>
+        <input type="url" id="repSourceUrl" class="input" placeholder="🔗 Ссылка на материал в интернете (https://...)" />
+      </section>
+
+      <section class="card collapsible-card">
+        <button type="button" class="collapse-toggle" id="btnToggleRepFormat">
+          <span>⚙️ Шрифт, интервал и поля ГОСТ (Times New Roman 14)</span>
+          <span>▾</span>
+        </button>
+        <div class="collapse-body hidden" id="reportFormatMount"></div>
+      </section>
+
+      <button type="button" class="primary-cta" id="btnGenerateReport">
+        🚀 Создать готовый отчёт Word (.docx)
+      </button>
+    </main>
+
+    <!-- TAB 2: QUESTIONS & TICKETS -->
+    <main id="tab-tickets" class="tab-panel">
+      <div class="segmented" id="qCategorySelector" style="margin-bottom:12px;">
+        <button type="button" class="seg-btn active" data-value="tickets">📘 Билеты → Word</button>
+        <button type="button" class="seg-btn" data-value="tasks">🧮 Решение задач</button>
+        <span></span>
+      </div>
+
+      <div id="tasksPanel" class="hidden">
+        <section class="card">
+          <div class="card-header-row">
+            <h2>Решение задач</h2>
+            <button type="button" class="chip-btn" id="btnSampleTasks">✨ Пример</button>
+          </div>
+          <p class="hint-text">Физика, матан, химия, контрольная — вставь условие или <b>сфоткай листок</b>. Решение придёт прямо в чат + карточка с красивыми формулами.</p>
+
+          <label class="field-label">Предмет</label>
+          <input type="text" id="tSubject" class="input" placeholder="Физика / Высшая математика / Химия" />
+
+          <label class="field-label">Условия задач</label>
+          <textarea id="tTasksText" class="textarea" rows="6" placeholder="1. Тело массой 2 кг движется со скоростью 3 м/с. Найти кинетическую энергию..."></textarea>
+
+          <label class="file-picker-btn" style="margin-top:8px;">
+            <input type="file" id="tPhotosInput" accept="image/*" multiple hidden />
+            <span id="tPhotosLabel">📷 Прикрепить фото задач (до 6)</span>
+          </label>
+
+          <label class="field-label">Подробность решения</label>
+          <div class="segmented" id="tDetailSelector">
+            <button type="button" class="seg-btn" data-value="short">⚡ Кратко</button>
+            <button type="button" class="seg-btn active" data-value="medium">📘 Стандарт</button>
+            <button type="button" class="seg-btn" data-value="large">🏛 Подробно</button>
+          </div>
+        </section>
+
+        <button type="button" class="primary-cta" id="btnSolveTasks">🧮 Решить задачи</button>
+
+        <section class="card hidden" id="tasksResultCard" style="margin-top:12px;">
+          <div class="card-header-row">
+            <h3>✅ Решение</h3>
+            <div style="display:flex; gap:6px;">
+              <a id="tHtmlLink" class="chip-btn chip-accent" target="_blank" style="text-decoration:none;">📱 Карточка</a>
+              <a id="tMdLink" class="chip-btn" target="_blank" style="text-decoration:none;">.md</a>
+            </div>
+          </div>
+          <div id="tasksResultBody" class="task-solution"></div>
+        </section>
+      </div>
+
+      <div id="ticketsPanel">
+      <section class="card">
+        <div class="card-header-row">
+          <h2>Ответы на вопросы в Word</h2>
+          <button type="button" class="chip-btn" id="btnSampleQuestions">✨ Пример QA</button>
+        </div>
+        <p class="hint-text">Если в списке есть <b>«Билет 1»</b> — разобьём по билетам. Если просто вопросы — агент разделит их на удобные <b>блоки по темам</b>!</p>
+
+        <label class="field-label">Дисциплина / Предмет *</label>
+        <input type="text" id="qSubject" class="input" placeholder="Обеспечение качества и тестирование ПО" />
+
+        <div class="label-with-actions">
+          <label class="field-label">Вопросы <span id="questionsCounter" class="counter-tag">0 вопр.</span></label>
+          <label class="chip-btn chip-accent">
+            📎 Из файла / фото
+            <input type="file" id="qExtractFileInput" accept=".docx,.pdf,.txt,image/*" hidden />
+          </label>
+        </div>
+
+        <textarea id="qQuestionsText" class="textarea" rows="7" placeholder="Вставьте список вопросов (исходные номера сохраняются)..."></textarea>
+
+        <label class="field-label">Объём ответов</label>
+        <div class="segmented" id="qVolumeSelector">
+          <button type="button" class="seg-btn active" data-value="short">⚡ Кратко (по сути)</button>
+          <button type="button" class="seg-btn" data-value="medium">📘 Средний</button>
+          <button type="button" class="seg-btn" data-value="large">🏛 Развёрнуто</button>
+        </div>
+
+        <label class="field-label" style="margin-top:14px;">Источники данных (до 2 файлов или ссылка)</label>
+        <label class="file-picker-btn">
+          <input type="file" id="qSourcesInput" accept=".docx,.pdf,.txt,.md,.html" multiple hidden />
+          <span>📂 Прикрепить до 2 файлов (лекции / конспект)</span>
+        </label>
+        <div id="qSourcesList" class="attached-list"></div>
+
+        <input type="url" id="qSourceUrl" class="input" style="margin-top:8px;" placeholder="🔗 Ссылка на сайт в интернете (если там нет — возьмём из сети)" />
+      </section>
+
+      <section class="card collapsible-card">
+        <button type="button" class="collapse-toggle" id="btnToggleQFormat">
+          <span>⚙️ Параметры оформления Word</span>
+          <span>▾</span>
+        </button>
+        <div class="collapse-body hidden" id="ticketsFormatMount"></div>
+      </section>
+
+      <button type="button" class="primary-cta" id="btnGenerateQuestions">
+        🚀 Собрать ответы на вопросы в Word (.docx)
+      </button>
+      </div>
+    </main>
+
+    <!-- TAB 3: DEDICATED HISTORY & REVISIONS -->
+    <main id="tab-history" class="tab-panel">
+      <section class="card">
+        <div class="card-header-row">
+          <h2>📂 История моих работ</h2>
+          <span class="saved-badge">Правки всегда доступны</span>
+        </div>
+        <p class="hint-text">Даже если вы закрыли приложение, все созданные отчёты, билеты и задачи сохраняются здесь. Выберите любой отчёт и нажмите <b>«✏️ Правка»</b>, чтобы изменить нужный раздел или вывод.</p>
+        <div id="ordersList" class="orders-list">
+          <p class="empty-state">У вас пока нет созданных документов.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 4: BILLING & REFERRALS -->
+    <main id="tab-profile" class="tab-panel">
+      <section class="card status-card">
+        <div class="card-header-row">
+          <h3>Ваш баланс</h3>
+          <span class="badge-stars" id="profileStatusBadge">2 бесплатных</span>
+        </div>
+        <p class="hint-text" style="margin-bottom:0;">
+          <b>2 любых запроса полностью бесплатно</b>. К каждому отчёту доступно <b>5 бесплатных правок в 1-й час</b> (далее по 2 правки в час или 1 ⭐️ за правку).
+        </p>
+      </section>
+
+      <section class="card promo-card">
+        <div class="card-header-row">
+          <h3>🌟 Подписка на 30 дней</h3>
+          <span class="discount-tag">Выгодно</span>
+        </div>
+        <p class="hint-text">Создавай отчёты со своим титульником, таблицами и билеты весь месяц без ограничений.</p>
+        <button type="button" class="primary-cta glow-cta" id="btnBuySubTab">
+          🌟 Оформить подписку — <span class="sub-price-lbl">20</span> ⭐️
+        </button>
+        <div style="margin-top:10px;">
+          <button type="button" class="secondary-cta" id="btnBuySingleTab">
+            ⚡ Купить 1 отдельный запрос — <span class="single-price-lbl">5</span> ⭐️
+          </button>
+        </div>
+      </section>
+
+      <section class="card referral-card">
+        <h3>🎁 +<span class="ref-bonus-lbl">5</span> запросов бесплатно за друга!</h3>
+        <p class="hint-text">Пригласи <b>1 друга</b> по своей ссылке — тебе сразу начислится <b>+<span class="ref-bonus-lbl">5</span> бесплатных запросов</b>.</p>
+        <div class="stats-inline">
+          <div>Приглашено друзей: <b id="refCountLabel">0</b></div>
+          <div>Доступно запросов: <b id="freeDocsLabel">2</b></div>
+        </div>
+        <div class="ref-actions">
+          <button type="button" class="primary-cta small-cta" id="btnShareReferral">📲 Отправить другу / в группу</button>
+          <button type="button" class="chip-btn" id="btnCopyReferral">Копировать</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Shared Word Formatting Template -->
+  <template id="tplFormatForm">
+    <div class="format-form-grid" style="padding-top:10px;">
+      <div class="two-cols">
+        <div>
+          <label class="field-label">Шрифт</label>
+          <select class="select" data-fmt-field="fontFamily">
+            <option value="Times New Roman" selected>Times New Roman</option>
+            <option value="Arial">Arial</option>
+            <option value="Calibri">Calibri</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Размер шрифта</label>
+          <select class="select" data-fmt-field="fontSizePt">
+            <option value="14" selected>14 пт (ГОСТ)</option>
+            <option value="12">12 пт</option>
+            <option value="11">11 пт</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="two-cols">
+        <div>
+          <label class="field-label">Интервал</label>
+          <select class="select" data-fmt-field="lineSpacing">
+            <option value="1.5" selected>1.5 строки (ГОСТ)</option>
+            <option value="1.15">1.15 строки</option>
+            <option value="1">1.0 (одинарный)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Красная строка</label>
+          <select class="select" data-fmt-field="firstLineIndentCm">
+            <option value="1.25" selected>1.25 см (ГОСТ)</option>
+            <option value="0">Без отступа</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="two-cols">
+        <div>
+          <label class="field-label">Поля</label>
+          <select class="select" data-fmt-field="marginsPreset">
+            <option value="gost" selected>ГОСТ (30/15/20/20)</option>
+            <option value="normal">Обычные</option>
+            <option value="narrow">Узкие</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Выравнивание</label>
+          <select class="select" data-fmt-field="textAlign">
+            <option value="justify" selected>По ширине</option>
+            <option value="left">По левому краю</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- LOADING OVERLAY WITH LIVE ASYNC JOB STAGE -->
+  <div id="loadingOverlay" class="overlay hidden">
+    <div class="loader-box">
+      <div class="spinner"></div>
+      <h3 id="loadingTitle">Собираем документ Word...</h3>
+      <p id="loadingStep">Подготовка задачи...</p>
+    </div>
+  </div>
+
+  <!-- READY WORD + SECTION REVISION MODAL -->
+  <div id="resultModal" class="overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="modalTitle">✅ Готовый Word собран!</h3>
+        <button type="button" class="close-btn" id="btnCloseModal">✕</button>
+      </div>
+
+      <div id="modalPreviewContent" class="preview-snippet-box"></div>
+
+      <div class="modal-actions">
+        <a id="linkDownloadFull" href="#" target="_blank" class="primary-cta success-cta">
+          📥 Скачать готовый Word (.docx)
+        </a>
+        <button type="button" class="secondary-cta" id="btnSendToChat">
+          📩 Отправить файл мне в чат Telegram
+        </button>
+      </div>
+
+      <!-- REPORT REVISION PANEL (5 free in 1st hour -> 2/hr -> 1 Star) -->
+      <div id="revisionPanel" class="revision-panel hidden">
+        <div class="rev-header">
+          <h4>✏️ Что-то не нравится? Внесите правку</h4>
+          <span class="rev-quota-pill" id="revQuotaBadge">5/5 беспл.</span>
+        </div>
+
+        <label class="field-label" style="margin-top:6px;">Какой раздел правим?</label>
+        <select id="revTargetBlock" class="select">
+          <option value="all">Весь отчёт / Добавить новый раздел</option>
+        </select>
+
+        <div class="quick-rev-chips">
+          <button type="button" class="chip-btn" data-rev-preset="Перепиши вывод более научно и подробно">Переписать вывод</button>
+          <button type="button" class="chip-btn" data-rev-preset="Расширь пояснения к ходу работы и скриншотам">Больше пояснений</button>
+          <button type="button" class="chip-btn" data-rev-preset="Добавь подробные комментарии к строкам в листинг кода">Комментарии к коду</button>
+        </div>
+
+        <textarea id="revInstruction" class="textarea" rows="3" style="margin-top:8px;" placeholder="Опиши, что исправить или добавить (например: «Убери воду во введении» или «Пересчитай значения во 2 столбце таблицы»)..."></textarea>
+
+        <label class="checkbox-row" style="margin-top:8px;">
+          <input type="checkbox" id="revAddTableToggle" />
+          <span>📊 Добавить / переделать таблицу в этой правке</span>
+        </label>
+
+        <div id="revTableFields" class="hidden" style="margin-top:8px;">
+          <select id="revTableCategory" class="select" style="margin-bottom:6px;">
+            <option value="comparison">Сравнительная таблица</option>
+            <option value="test_results">Результаты тестирования</option>
+            <option value="calculations">Расчётные данные и замеры</option>
+            <option value="parameters">Описание параметров / функций</option>
+            <option value="plan_stages">Этапы выполнения работы</option>
+            <option value="summary">Сводная таблица выводов</option>
+          </select>
+          <input type="text" id="revTableDesc" class="input" placeholder="Какую именно часть оформить таблицей?" />
+        </div>
+
+        <div id="revLimitNotice" class="rev-limit-warning hidden"></div>
+
+        <div class="modal-actions" style="margin-top:10px;">
+          <button type="button" class="primary-cta" id="btnApplyRevision">
+            ✏️ Применить правку и пересобрать .docx
+          </button>
+          <button type="button" class="primary-cta glow-cta hidden" id="btnBuy1StarRevision">
+            ⭐️ Купить 1 правку сейчас — 1 ⭐️
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OUT-OF-QUOTA PAYWALL MODAL -->
+  <div id="paywallModal" class="overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3>⚡ Запросы закончились</h3>
+        <button type="button" class="close-btn" id="btnClosePaywall">✕</button>
+      </div>
+      <p class="hint-text">Вы использовали бесплатные запросы. Выберите удобный вариант:</p>
+
+      <div class="modal-actions">
+        <button type="button" class="primary-cta glow-cta" id="btnBuySubModal">
+          🌟 Подписка на 30 дней — <span class="sub-price-lbl">20</span> ⭐️
+        </button>
+        <button type="button" class="secondary-cta accent-outline" id="btnBuySingleModal">
+          ⚡ Купить 1 запрос — <span class="single-price-lbl">5</span> ⭐️
+        </button>
+        <button type="button" class="secondary-cta" id="btnReferModal">
+          🎁 Пригласить друга (+<span class="ref-bonus-lbl">5</span> запросов бесплатно)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

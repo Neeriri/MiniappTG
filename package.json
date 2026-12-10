@@ -1,0 +1,23 @@
+{
+  "name": "pomoshchnik-studentam",
+  "version": "1.0.0",
+  "description": "Помощник студентам — Telegram Bot + Mini App для генерации ответов на билеты и отчетов в Word (.docx) по скриншотам с оформлением по ГОСТ",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test:docx": "node scripts/test-docx.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "docx": "^9.5.1",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "grammy": "^1.35.0",
+    "image-size": "^2.0.2",
+    "jszip": "^3.10.2",
+    "multer": "^2.0.0",
+    "pdf-parse": "^2.4.5",
+    "sharp": "^0.35.6"
+  }
+}
