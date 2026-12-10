@@ -1379,16 +1379,16 @@ app.get('/api/orders/:id/download', (req, res) => {
   fs.createReadStream(order.full_path).pipe(res);
 });
 
-async function waitForPublicUrlReady(candidateUrl, maxAttempts = 12) {
+async function waitForPublicUrlReady(candidateUrl, maxAttempts = 15) {
   for (let i = 1; i <= maxAttempts; i++) {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 4500);
+      const t = setTimeout(() => ctrl.abort(), 3000);
       const res = await fetch(`${candidateUrl}/api/health`, { signal: ctrl.signal });
       clearTimeout(t);
       if (res.ok) return true;
     } catch {}
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 1000));
   }
   return false;
 }
@@ -1509,12 +1509,13 @@ function startSelfHealingTunnel() {
   let restarting = false;
   let consecutiveFailures = 0;
   let pendingCandidate = '';
+  let currentChildHasLiveUrl = false;
   let cloudflaredCooldownUntil = 0;
 
   const activateCandidateUrl = async (candidate, childRef, providerLabel) => {
     if (!candidate || candidate === PUBLIC_URL || candidate === pendingCandidate) return;
     pendingCandidate = candidate;
-    const ready = await waitForPublicUrlReady(candidate, 14);
+    const ready = await waitForPublicUrlReady(candidate, 18);
     if (activeChild !== childRef) return;
     if (!ready) {
       console.warn(`⚠️ Адрес ${candidate} не ответил 200 OK — переключаем провайдера туннеля...`);
@@ -1525,6 +1526,7 @@ function startSelfHealingTunnel() {
       return;
     }
     PUBLIC_URL = candidate;
+    currentChildHasLiveUrl = true;
     consecutiveFailures = 0;
     console.log(`✅ Публичный HTTPS Mini App [${providerLabel}] (200 OK): ${PUBLIC_URL}`);
     persistPublicUrlToEnv(PUBLIC_URL);
@@ -1534,6 +1536,7 @@ function startSelfHealingTunnel() {
   const spawnSshFallback = () => {
     restarting = false;
     pendingCandidate = '';
+    currentChildHasLiveUrl = false;
     console.log('🌐 Запуск резервного HTTPS-туннеля (OpenSSH localhost.run)...');
     const nullHosts = process.platform === 'win32' ? 'NUL' : '/dev/null';
     const child = spawn(
@@ -1581,6 +1584,7 @@ function startSelfHealingTunnel() {
   const spawnCloudflared = () => {
     restarting = false;
     pendingCandidate = '';
+    currentChildHasLiveUrl = false;
     let gotUrl = false;
     console.log('🌐 Запуск HTTPS-туннеля Cloudflare (HTTP/2)...');
     const child = spawn(
@@ -1595,14 +1599,14 @@ function startSelfHealingTunnel() {
 
     const provisionTimer = setTimeout(() => {
       if (!gotUrl && activeChild === child && !restarting) {
-        console.warn('⚠️ Cloudflare не выдал URL за 10 сек — переключаемся на резервный HTTPS-туннель (OpenSSH)...');
+        console.warn('⚠️ Cloudflare не выдал URL за 18 сек — переключаемся на резервный HTTPS-туннель (OpenSSH)...');
         cloudflaredCooldownUntil = Date.now() + 10 * 60 * 1000;
         restarting = true;
         try {
           child.kill();
         } catch {}
       }
-    }, 10000);
+    }, 18000);
     provisionTimer.unref?.();
 
     const handleCfLog = (chunk) => {
@@ -1650,9 +1654,10 @@ function startSelfHealingTunnel() {
 
   spawnNextTunnel();
 
-  // Periodic external reachability watchdog every 35s
+  // Periodic external reachability watchdog every 40s (only checks once current child's URL is active!)
   setInterval(async () => {
     if (
+      !currentChildHasLiveUrl ||
       (!PUBLIC_URL.includes('trycloudflare.com') && !PUBLIC_URL.includes('lhr.life')) ||
       restarting ||
       !activeChild
