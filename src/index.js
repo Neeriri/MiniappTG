@@ -265,12 +265,12 @@ function cleanupTempFiles(filesList = []) {
 function buildMainKeyboard(tgId) {
   const kb = new InlineKeyboard();
   if (PUBLIC_URL.startsWith('https://')) {
-    kb.webApp('🎓 Открыть «Помощник студентам»', PUBLIC_URL).row();
+    kb.webApp('🎓 Открыть «СтудГОСТ»', PUBLIC_URL).row();
   }
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(
     `https://t.me/${botUsername}?start=ref_${tgId}`
   )}&text=${encodeURIComponent(
-    `Бот «Помощник студентам» делает готовые отчёты в Word со своим титульником ВУЗа, таблицами по ГОСТ и правками разделов! Первые ${INITIAL_FREE_REQUESTS} работы полностью бесплатно 🔥`
+    `Бот «СтудГОСТ» за минуту делает готовые отчёты и лабы в Word со своим титульником ВУЗа, таблицами по ГОСТ и бесплатными правками! Первые ${INITIAL_FREE_REQUESTS} работы бесплатно 🔥`
   )}`;
   kb.url(`🎁 Пригласить друга (+${REFERRAL_BONUS_REQUESTS} запросов бесплатно)`, shareUrl);
   return kb;
@@ -1426,7 +1426,7 @@ async function syncTelegramMenuButton() {
   if (!bot || !HAS_VALID_BOT_TOKEN || !PUBLIC_URL.startsWith('https://')) return;
   const menuBtn = {
     type: 'web_app',
-    text: '🎓 Помощник',
+    text: '🎓 СтудГОСТ',
     web_app: { url: PUBLIC_URL },
   };
 
@@ -1689,6 +1689,59 @@ function startSelfHealingTunnel() {
   }, 35000).unref();
 }
 
+const TARGET_BOT_NAME = 'СтудГОСТ • Отчёты и лабы';
+const TARGET_BOT_SHORT_DESC =
+  '🎓 Готовые отчёты, лабы и билеты в Word по ГОСТу со своим титульником ВУЗа за минуту. 2 работы бесплатно!';
+const TARGET_BOT_DESC = [
+  '🎓 СтудГОСТ — твой академический помощник в Telegram!',
+  '',
+  'Что умеет бот:',
+  '• 📄 Отчёты, лабораторные и рефераты в Word (.docx) по ГОСТу',
+  '• 🏛 Вшивает титульник твоего ВУЗа или колледжа 1-в-1',
+  '• 📊 Строит чёрно-белые таблицы ГОСТ и вставляет скриншоты',
+  '• ✏️ Бесплатные правки любого раздела',
+  '• 📝 Ответы на билеты в Word и решение задач по фото',
+  '',
+  '🎁 Нажми «Старт» — первые 2 работы полностью бесплатно!',
+].join('\n');
+
+async function syncTelegramBotProfile() {
+  if (!bot || !HAS_VALID_BOT_TOKEN) return;
+  try {
+    const curName = await bot.api.getMyName();
+    if (curName?.name !== TARGET_BOT_NAME) {
+      await bot.api.setMyName(TARGET_BOT_NAME);
+      console.log(`✨ Название бота в Telegram обновлено: ${TARGET_BOT_NAME}`);
+    }
+  } catch (e) {
+    console.warn('setMyName warning:', e.message);
+  }
+  try {
+    const curShort = await bot.api.getMyShortDescription();
+    if (curShort?.short_description !== TARGET_BOT_SHORT_DESC) {
+      await bot.api.setMyShortDescription(TARGET_BOT_SHORT_DESC);
+    }
+  } catch (e) {
+    console.warn('setMyShortDescription warning:', e.message);
+  }
+  try {
+    const curDesc = await bot.api.getMyDescription();
+    if (curDesc?.description !== TARGET_BOT_DESC) {
+      await bot.api.setMyDescription(TARGET_BOT_DESC);
+    }
+  } catch (e) {
+    console.warn('setMyDescription warning:', e.message);
+  }
+  try {
+    await bot.api.setMyCommands([
+      { command: 'start', description: '🎓 Открыть СтудГОСТ и меню' },
+      { command: 'paysupport', description: '💬 Поддержка по оплате и правкам' },
+    ]);
+  } catch (e) {
+    console.warn('setMyCommands warning:', e.message);
+  }
+}
+
 // === TELEGRAM BOT ===
 async function startTelegramBot() {
   if (!HAS_VALID_BOT_TOKEN) {
@@ -1704,6 +1757,7 @@ async function startTelegramBot() {
     const me = await bot.api.getMe();
     botUsername = me.username || botUsername;
     console.log(`🤖 Telegram-бот подключен: @${botUsername}`);
+    await syncTelegramBotProfile();
     if (PUBLIC_URL.startsWith('https://') && (await waitForPublicUrlReady(PUBLIC_URL, 1))) {
       await syncTelegramMenuButton();
     }
@@ -1742,8 +1796,8 @@ async function startTelegramBot() {
     const welcome = [
       `👋 Привет, **${ctx.from.first_name || 'студент'}**!`,
       '',
-      '🚀 **Как пользоваться ботом:**',
-      'Нажмите кнопку **«🎓 Открыть Помощник студентам»** ниже — вся работа и правки проходят внутри мини-приложения.',
+      '🚀 **Как пользоваться «СтудГОСТ»:**',
+      'Нажмите кнопку **«🎓 Открыть СтудГОСТ»** ниже — вся работа и правки проходят внутри мини-приложения.',
       '',
       '📚 **Что умеет приложение:**',
       '• 📄 **Отчёты, лабы и рефераты** в Word (`.docx`) по ГОСТу',
@@ -1924,7 +1978,7 @@ async function startTelegramBot() {
     if (!isUserAdmin(ctx.from.id, ctx.from.username)) return;
     const s = db.getStats();
     await ctx.reply(
-      `📊 **Статистика «Помощник студентам»**\n\n` +
+      `📊 **Статистика «СтудГОСТ»**\n\n` +
         `👥 Пользователей: **${s.totalUsers}**\n` +
         `📄 Создано работ Word: **${s.totalOrders}**\n` +
         `✏️ Выполнено правок: **${s.totalRevisions}**\n` +
@@ -2001,7 +2055,7 @@ async function startTelegramBot() {
 ensureStandardTitleTemplate(db)
   .then(() => {
     app.listen(PORT, () => {
-      console.log(`🚀 Сервер и Mini App «Помощник студентам» запущены: http://localhost:${PORT}`);
+      console.log(`🚀 Сервер и Mini App «СтудГОСТ» запущены: http://localhost:${PORT}`);
       startWindowsKeepAwake();
       startSelfHealingTunnel();
       startTelegramBot();

@@ -905,7 +905,7 @@ function finalizeDocument(children, fmt, hasTitlePage) {
     : undefined;
 
   return new Document({
-    creator: 'Помощник студентам',
+    creator: 'СтудГОСТ',
     title: 'Учебный документ',
     sections: [
       {

@@ -141,7 +141,7 @@ async function ensureStandardTitleTemplate(db) {
     });
 
   const doc = new Document({
-    creator: 'Помощник студентам',
+    creator: 'СтудГОСТ',
     title: 'Стандартный шаблон титульного листа ГОСТ',
     sections: [
       {

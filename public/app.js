@@ -805,7 +805,7 @@
   function shareReferral() {
     const link = state.me?.referralLink || 'https://t.me';
     const text =
-      'Бот «Помощник студентам» делает готовые отчёты в Word со своим титульником ВУЗа, таблицами по ГОСТ и правками разделов! Первые 2 запроса полностью бесплатно 🔥';
+      'Бот «СтудГОСТ» за минуту делает готовые отчёты и лабы в Word со своим титульником ВУЗа, таблицами по ГОСТ и бесплатными правками! Первые 2 работы бесплатно 🔥';
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(
       link
     )}&text=${encodeURIComponent(text)}`;
