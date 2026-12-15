@@ -67,19 +67,30 @@
    * Polls /api/jobs/:jobId every 1.1s updating live pipeline stage text so mobile WebViews never hit HTTP timeouts
    */
   async function waitForAsyncJob(jobId, loadingTitle) {
+    const startedAt = Date.now();
+    let netErrors = 0;
     while (true) {
       await new Promise((r) => setTimeout(r, 1100));
-      const job = await apiFetch(`/api/jobs/${jobId}`);
-      if (job.stage) {
-        setLoading(true, loadingTitle, job.stage);
-      }
-      if (job.status === 'done') {
-        return job.result;
-      }
-      if (job.status === 'failed') {
-        const err = new Error(job.error || 'Ошибка генерации');
-        err.code = job.errorCode || null;
-        throw err;
+      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+      try {
+        const job = await apiFetch(`/api/jobs/${jobId}`);
+        netErrors = 0;
+        if (job.stage) {
+          setLoading(true, loadingTitle, `${job.stage} (${elapsedSec} сек.)`);
+        }
+        if (job.status === 'done') {
+          return job.result;
+        }
+        if (job.status === 'failed') {
+          const err = new Error(job.error || 'Ошибка генерации');
+          err.code = job.errorCode || null;
+          throw err;
+        }
+      } catch (err) {
+        if (err.code || err.message === 'Ошибка генерации' || netErrors >= 3) {
+          throw err;
+        }
+        netErrors += 1;
       }
     }
   }

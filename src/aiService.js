@@ -212,6 +212,7 @@ async function callChatCompletion({
   maxTokens = 12000,
   jsonMode = true,
   useVisionEndpoint = false,
+  timeoutMs = 65000,
 }) {
   const cfg = getAiConfig();
   const effectiveApiKey = useVisionEndpoint ? cfg.visionApiKey : cfg.apiKey;
@@ -240,7 +241,8 @@ async function callChatCompletion({
 
   for (const activeModel of modelsChain) {
     const isThinkingModel = /gemini-4|deepseek-v4|deepseek-r1/i.test(activeModel);
-    const effectiveMaxTokens = isThinkingModel ? Math.max(maxTokens, 16384) : maxTokens;
+    const effectiveMaxTokens = isThinkingModel ? Math.max(maxTokens, 12000) : maxTokens;
+    const tStart = Date.now();
 
     const makeReq = async ({ includeTemp, includeResponseFormat }) => {
       const body = {
@@ -250,7 +252,7 @@ async function callChatCompletion({
       };
       if (includeTemp) {
         body.temperature = activeModel.toLowerCase().includes('kimi') ? 1 : 0.35;
-        if (activeModel.toLowerCase().includes('gemini-4')) {
+        if (/gemini-4|deepseek-v4/i.test(activeModel)) {
           body.reasoning_effort = 'low';
         }
       }
@@ -262,28 +264,42 @@ async function callChatCompletion({
         method: 'POST',
         headers,
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     };
 
-    let res = await makeReq({ includeTemp: true, includeResponseFormat: jsonMode });
-    if (res.status === 400) {
-      res = await makeReq({ includeTemp: false, includeResponseFormat: false });
-    }
-
-    if (res.ok) {
-      const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content;
-      if (content) return content;
-    } else {
-      lastStatus = res.status;
-      lastErrorText = await res.text();
-      // On 429 rate-limit or 404 model unavailable, automatically try next model in fallback chain!
-      if ((res.status === 429 || res.status === 404 || res.status === 503) && modelsChain.length > 1) {
-        console.warn(`Model ${activeModel} returned ${res.status}, trying fallback model...`);
-        continue;
+    try {
+      let res = await makeReq({ includeTemp: true, includeResponseFormat: jsonMode });
+      if (res.status === 400) {
+        res = await makeReq({ includeTemp: false, includeResponseFormat: false });
       }
+
+      if (res.ok) {
+        const data = await res.json();
+        const content = data?.choices?.[0]?.message?.content;
+        if (content) {
+          console.log(`⚡ AI [${activeModel}] ответил за ${Date.now() - tStart} мс`);
+          return content;
+        }
+        lastErrorText = 'Empty AI content';
+      } else {
+        lastStatus = res.status;
+        lastErrorText = await res.text();
+      }
+    } catch (err) {
+      lastStatus = 504;
+      lastErrorText = err.name === 'TimeoutError' ? `Timeout ${timeoutMs}ms` : err.message;
+      console.warn(`⚠️ AI [${activeModel}] ошибка/таймаут (${lastErrorText}), пробуем фолбэк...`);
+      if (modelsChain.length > 1) continue;
       break;
     }
+
+    // On 429 rate-limit, 404, 502/503/504 or empty content, automatically try next model in fallback chain!
+    if ((lastStatus === 429 || lastStatus === 404 || lastStatus >= 500) && modelsChain.length > 1) {
+      console.warn(`Model ${activeModel} returned ${lastStatus}, trying fallback model...`);
+      continue;
+    }
+    break;
   }
 
   const safeErr = String(lastErrorText || '')
@@ -757,7 +773,7 @@ async function generateReport({
       : '\nСкриншоты не прикреплены — не создавай блоки "image_insert", опиши ход выполнения текстово/таблицами/кодом.';
 
   const sourceManifest = sourcesContext
-    ? `\nМЕТОДИЧКА / ИСХОДНИКИ КОДА / ИСТОЧНИКИ ПОЛЬЗОВАТЕЛЯ:\n${sourcesContext.slice(0, 38000)}`
+    ? `\nМЕТОДИЧКА / ИСХОДНИКИ КОДА / ИСТОЧНИКИ ПОЛЬЗОВАТЕЛЯ:\n${sourcesContext.slice(0, 16000)}`
     : '\nМетодичка не прикреплена — опирайся на академическую программу курса по указанной дисциплине и теме.';
 
   const allowCode = shouldAllowCodeBlocks({
