@@ -61,6 +61,23 @@ const OWNER_IDS = new Set(
 const ADMIN_IDS = new Set([...OWNER_IDS]);
 const OWNER_PREVIEW_AS_USER = new Set();
 
+function getSupportContact() {
+  const envHandle = String(process.env.SUPPORT_USERNAME || '').replace(/^@+/, '').trim();
+  if (envHandle) {
+    return { username: `@${envHandle}`, handle: envHandle, url: `https://t.me/${envHandle}` };
+  }
+  for (const oid of OWNER_IDS) {
+    try {
+      const u = db.getUser(oid);
+      if (u && u.username) {
+        const clean = String(u.username).replace(/^@+/, '').trim();
+        if (clean) return { username: `@${clean}`, handle: clean, url: `https://t.me/${clean}` };
+      }
+    } catch {}
+  }
+  return { username: '@ChopixQQ', handle: 'ChopixQQ', url: 'https://t.me/ChopixQQ' };
+}
+
 function isOwner(tgId) {
   return OWNER_IDS.has(String(tgId));
 }
@@ -272,7 +289,9 @@ function buildMainKeyboard(tgId) {
   )}&text=${encodeURIComponent(
     `Бот «СтудГОСТ» за минуту делает готовые отчёты и лабы в Word со своим титульником ВУЗа, таблицами по ГОСТ и бесплатными правками! Первые ${INITIAL_FREE_REQUESTS} работы бесплатно 🔥`
   )}`;
-  kb.url(`🎁 Пригласить друга (+${REFERRAL_BONUS_REQUESTS} запросов бесплатно)`, shareUrl);
+  kb.url(`🎁 Пригласить друга (+${REFERRAL_BONUS_REQUESTS} запросов)`, shareUrl).row();
+  const sup = getSupportContact();
+  kb.url(`💬 Техподдержка (${sup.username})`, sup.url);
   return kb;
 }
 
@@ -401,6 +420,8 @@ app.get('/api/me', (req, res) => {
     title: o.title,
     revisionCount: o.revision_count || 0,
     canRevise: o.kind === 'report',
+    feedbackRating: o.feedback_rating || '',
+    feedbackComment: o.feedback_comment || '',
     createdAt: o.created_at,
     fullDownloadUrl: `/api/orders/${o.id}/download?token=${makeDownloadToken(o.id)}&v=${
       o.revision_count || 0
@@ -420,6 +441,7 @@ app.get('/api/me', (req, res) => {
       isAdmin: auth.isAdmin,
       isLocalDev: auth.isLocalDev,
     },
+    supportContact: getSupportContact(),
     tableCategories: TABLE_CATEGORIES,
     savedTitle,
     savedTitleMeta: hasSavedTitleFile ? savedTitleMeta : {},
@@ -866,6 +888,8 @@ app.get('/api/orders/:id/detail', (req, res) => {
       customTitleUsed: stateObj.customTitleName || null,
       editableBlocks: buildEditableBlocksSummary(blocks),
       revisionQuota: revQuota,
+      feedbackRating: order.feedback_rating || '',
+      feedbackComment: order.feedback_comment || '',
       previewSummary: {
         topic: stateObj.titleData?.topic || order.title,
         blocksCount: blocks.length,
@@ -877,6 +901,53 @@ app.get('/api/orders/:id/detail', (req, res) => {
         order.revision_count || 0
       }`,
     },
+  });
+});
+
+// === USER COMMENT / FEEDBACK ON COMPLETED REPORT ===
+app.post('/api/orders/:id/feedback', async (req, res) => {
+  const auth = resolveRequestUser(req);
+  const order = db.getOrder(req.params.id);
+  if (!order || (String(order.tg_id) !== String(auth.tgId) && !auth.isAdmin)) {
+    return res.status(404).json({ error: 'Документ не найден.' });
+  }
+
+  const rating = String(req.body?.rating || '').trim().slice(0, 32);
+  const comment = String(req.body?.comment || '').trim().slice(0, 1000);
+  if (!rating && !comment) {
+    return res.status(400).json({ error: 'Выберите оценку или напишите комментарий.' });
+  }
+
+  const updated = db.saveOrderFeedback({
+    orderId: order.id,
+    tgId: order.tg_id,
+    rating,
+    comment,
+  });
+
+  // Notify owner immediately in Telegram so they can read user feedback in real time
+  if (bot && HAS_VALID_BOT_TOKEN) {
+    const userLabel = auth.username ? `@${auth.username}` : `${auth.firstName} (ID ${auth.tgId})`;
+    const msg = [
+      `💬 **Новый комментарий к отчёту!**`,
+      ``,
+      `👤 От: ${userLabel}`,
+      `📄 Работа: «${order.title}»`,
+      rating ? `⭐ Оценка: ${rating}` : '',
+      comment ? `📝 Комментарий:\n${comment}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    for (const ownerId of OWNER_IDS) {
+      bot.api.sendMessage(ownerId, msg, { parse_mode: 'Markdown' }).catch(() => {});
+    }
+  }
+
+  res.json({
+    ok: true,
+    feedbackRating: updated?.feedback_rating || rating,
+    feedbackComment: updated?.feedback_comment || comment,
   });
 });
 
@@ -1735,7 +1806,8 @@ async function syncTelegramBotProfile() {
   try {
     await bot.api.setMyCommands([
       { command: 'start', description: '🎓 Открыть СтудГОСТ и меню' },
-      { command: 'paysupport', description: '💬 Поддержка по оплате и правкам' },
+      { command: 'support', description: '💬 Техподдержка и связь с автором' },
+      { command: 'paysupport', description: '⭐️ Вопросы по оплате Stars' },
     ]);
   } catch (e) {
     console.warn('setMyCommands warning:', e.message);
@@ -1844,10 +1916,41 @@ async function startTelegramBot() {
     }
   });
 
-  bot.command('paysupport', async (ctx) => {
+  const sendSupportInfo = async (ctx) => {
+    const sup = getSupportContact();
+    const kb = new InlineKeyboard().url(`💬 Написать в техподдержку (${sup.username})`, sup.url);
     await ctx.reply(
-      '💬 По вопросам оплаты Telegram Stars, правок и подписки напишите сообщение в этот чат — мы оперативно поможем.'
+      [
+        '💬 **Техподдержка «СтудГОСТ»**',
+        '',
+        `Если возник вопрос по отчёту, титульнику или оплате Stars — напишите напрямую создателю бота: **${sup.username}**`,
+        '',
+        'Отвечаем максимально быстро!',
+      ].join('\n'),
+      { parse_mode: 'Markdown', reply_markup: kb }
     );
+  };
+
+  bot.command('support', sendSupportInfo);
+  bot.command('paysupport', sendSupportInfo);
+
+  bot.command('feedbacks', async (ctx) => {
+    if (!isUserAdmin(ctx.from.id, ctx.from.username)) return;
+    const rows = db.listRecentFeedback(10);
+    if (!rows.length) {
+      return ctx.reply('💬 Пока нет ни одного комментария от пользователей.');
+    }
+    const text = rows
+      .map((r, i) => {
+        const who = r.username ? `@${r.username}` : r.first_name || r.tg_id;
+        return `${i + 1}. **${who}** — «${r.title}»\n${r.feedback_rating ? `⭐ ${r.feedback_rating} ` : ''}${
+          r.feedback_comment ? `💬 ${r.feedback_comment}` : ''
+        }`;
+      })
+      .join('\n\n');
+    await ctx.reply(`💬 **Последние комментарии к отчётам:**\n\n${text}`, {
+      parse_mode: 'Markdown',
+    });
   });
 
   bot.command('admin_on', async (ctx) => {

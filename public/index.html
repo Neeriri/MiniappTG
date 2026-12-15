@@ -409,7 +409,25 @@
           <button type="button" class="chip-btn" id="btnCopyReferral">Копировать</button>
         </div>
       </section>
+
+      <section class="card support-card">
+        <div class="card-header-row">
+          <h3>💬 Техподдержка</h3>
+          <span class="saved-badge support-handle-lbl">@ChopixQQ</span>
+        </div>
+        <p class="hint-text">Вопросы по отчётам, своему титульнику или оплате Stars — пишите напрямую создателю бота.</p>
+        <button type="button" class="secondary-cta accent-outline" id="btnOpenSupportTab">
+          💬 Написать в техподдержку (<span class="support-handle-lbl">@ChopixQQ</span>)
+        </button>
+      </section>
     </main>
+
+    <footer class="app-support-footer">
+      <span>Нужна помощь?</span>
+      <button type="button" class="footer-support-link" id="btnOpenSupportFooter">
+        💬 Техподдержка <span class="support-handle-lbl">@ChopixQQ</span>
+      </button>
+    </footer>
   </div>
 
   <!-- Shared Word Formatting Template -->
@@ -498,6 +516,23 @@
         <button type="button" class="secondary-cta" id="btnSendToChat">
           📩 Отправить файл в чат Telegram
         </button>
+      </div>
+
+      <!-- ORDER COMMENT / FEEDBACK PANEL -->
+      <div id="orderFeedbackPanel" class="feedback-panel">
+        <div class="rev-header">
+          <h4>💬 Оставить комментарий к отчёту</h4>
+          <span class="saved-badge hidden" id="feedbackSavedBadge">Отправлено ✓</span>
+        </div>
+        <div class="feedback-rating-row" id="feedbackRatingRow">
+          <button type="button" class="chip-btn fb-rate-btn" data-rate="🔥 Отлично">🔥 Отлично</button>
+          <button type="button" class="chip-btn fb-rate-btn" data-rate="👍 Норм">👍 Норм</button>
+          <button type="button" class="chip-btn fb-rate-btn" data-rate="😕 Есть недочёт">😕 Есть недочёт</button>
+        </div>
+        <div class="feedback-input-row">
+          <input type="text" id="feedbackCommentInput" class="input" placeholder="Напишите пару слов о результате..." />
+          <button type="button" class="chip-btn chip-accent" id="btnSendFeedback">Отправить</button>
+        </div>
       </div>
 
       <!-- REPORT REVISION PANEL -->

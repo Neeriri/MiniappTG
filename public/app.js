@@ -474,6 +474,52 @@
     }
   }
 
+  let selectedFeedbackRating = '';
+
+  function renderFeedbackPanelForOrder(order) {
+    const panel = document.getElementById('orderFeedbackPanel');
+    if (!panel) return;
+    selectedFeedbackRating = order.feedbackRating || '';
+    document.getElementById('feedbackCommentInput').value = order.feedbackComment || '';
+    document.querySelectorAll('.fb-rate-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.rate === selectedFeedbackRating);
+    });
+    const savedBadge = document.getElementById('feedbackSavedBadge');
+    savedBadge.classList.toggle('hidden', !order.feedbackRating && !order.feedbackComment);
+  }
+
+  document.querySelectorAll('.fb-rate-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedFeedbackRating =
+        selectedFeedbackRating === btn.dataset.rate ? '' : btn.dataset.rate;
+      document.querySelectorAll('.fb-rate-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.rate === selectedFeedbackRating);
+      });
+    });
+  });
+
+  document.getElementById('btnSendFeedback').addEventListener('click', async () => {
+    if (!state.activeOrder) return;
+    const comment = document.getElementById('feedbackCommentInput').value.trim();
+    if (!selectedFeedbackRating && !comment) {
+      showToast('Выберите оценку или напишите комментарий');
+      return;
+    }
+    try {
+      await apiFetch(`/api/orders/${state.activeOrder.id}/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: selectedFeedbackRating, comment }),
+      });
+      state.activeOrder.feedbackRating = selectedFeedbackRating;
+      state.activeOrder.feedbackComment = comment;
+      document.getElementById('feedbackSavedBadge').classList.remove('hidden');
+      showToast('✅ Спасибо! Комментарий отправлен');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
   function openReadyOrderModal(order) {
     state.activeOrder = order;
     const revTag = order.revisionCount > 0 ? ` (ред. №${order.revisionCount})` : '';
@@ -516,6 +562,7 @@
       box.innerHTML = `<div>Документ Microsoft Word (.docx) готов к скачиванию.</div>`;
     }
 
+    renderFeedbackPanelForOrder(order);
     renderRevisionPanelForOrder(order);
     document.getElementById('resultModal').classList.remove('hidden');
     loadProfile();
@@ -840,6 +887,14 @@
     }
   });
 
+  function openSupportChat() {
+    const url = state.me?.supportContact?.url || 'https://t.me/ChopixQQ';
+    if (tg?.openTelegramLink) tg.openTelegramLink(url);
+    else window.open(url, '_blank');
+  }
+  document.getElementById('btnOpenSupportTab')?.addEventListener('click', openSupportChat);
+  document.getElementById('btnOpenSupportFooter')?.addEventListener('click', openSupportChat);
+
   function formatOrderDate(raw) {
     if (!raw) return '';
     const d = new Date(raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`);
@@ -960,6 +1015,12 @@
       document.querySelectorAll('.ref-bonus-lbl').forEach((el) => {
         el.textContent = p.referralBonusRequests;
       });
+
+      if (data.supportContact?.username) {
+        document.querySelectorAll('.support-handle-lbl').forEach((el) => {
+          el.textContent = data.supportContact.username;
+        });
+      }
 
       if (data.savedTitleFileName) {
         document.getElementById('savedTitleNameLabel').textContent = data.savedTitleFileName;

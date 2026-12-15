@@ -113,6 +113,9 @@ ensureColumn('orders', 'preview_path', "TEXT DEFAULT ''");
 ensureColumn('orders', 'report_state_json', "TEXT DEFAULT '{}'");
 ensureColumn('orders', 'revision_count', 'INTEGER DEFAULT 0');
 ensureColumn('orders', 'created_at_ms', 'INTEGER DEFAULT 0');
+ensureColumn('orders', 'feedback_rating', "TEXT DEFAULT ''");
+ensureColumn('orders', 'feedback_comment', "TEXT DEFAULT ''");
+ensureColumn('orders', 'feedback_at', "TEXT DEFAULT ''");
 
 function getInitialFreeRequests() {
   return Math.max(0, Number(process.env.INITIAL_FREE_REQUESTS ?? 2));
@@ -621,6 +624,31 @@ function listRecentUserIds(limit = 50) {
     .filter((id) => /^\d+$/.test(String(id)));
 }
 
+function saveOrderFeedback({ orderId, tgId, rating = '', comment = '' }) {
+  db.prepare(
+    `UPDATE orders
+     SET feedback_rating = ?,
+         feedback_comment = ?,
+         feedback_at = datetime('now')
+     WHERE id = ? AND tg_id = ?`
+  ).run(String(rating || ''), String(comment || ''), String(orderId), String(tgId));
+  return getOrder(orderId);
+}
+
+function listRecentFeedback(limit = 20) {
+  return db
+    .prepare(
+      `SELECT o.id, o.tg_id, o.title, o.kind, o.feedback_rating, o.feedback_comment, o.feedback_at,
+              u.username, u.first_name
+       FROM orders o
+       LEFT JOIN users u ON u.tg_id = o.tg_id
+       WHERE o.feedback_comment != '' OR o.feedback_rating != ''
+       ORDER BY o.feedback_at DESC
+       LIMIT ?`
+    )
+    .all(Number(limit));
+}
+
 module.exports = {
   hasActiveSubscription,
   upsertUser,
@@ -651,4 +679,6 @@ module.exports = {
   listRecentWebAppMessages,
   removeWebAppMessage,
   listRecentUserIds,
+  saveOrderFeedback,
+  listRecentFeedback,
 };
